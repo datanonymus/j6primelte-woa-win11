@@ -1,0 +1,33 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = J6pSdhciDxe
+  FILE_GUID                      = 6A10F610-4C7D-4F18-9E20-1A7C3D5E8B07
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = QcomSdhciEntryPoint
+
+[Sources]
+  J6pSdhciDxe.c
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+
+[LibraryClasses]
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  MemoryAllocationLib
+  MemoryMapHelperLib
+  BaseMemoryLib
+  DevicePathLib
+  TimerLib
+  DebugLib
+  IoLib
+
+[Protocols]
+  gEfiSdMmcPassThruProtocolGuid
+  gEfiDevicePathProtocolGuid
+
+[Depex]
+  TRUE

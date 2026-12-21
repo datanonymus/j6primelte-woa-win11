@@ -1,0 +1,27 @@
+[Defines]
+  INF_VERSION                    = 0x00010019
+  BASE_NAME                      = ResetSystemLib
+  FILE_GUID                      = 6A10F610-5C10-4D02-9A02-8F1C2E4B7A02
+  MODULE_TYPE                    = DXE_RUNTIME_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = HwResetSystemLib|DXE_RUNTIME_DRIVER
+  CONSTRUCTOR                    = InitializeJ6pResetSystem
+
+[Sources]
+  ResetSystemLib.c
+
+[Packages]
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DxeServicesTableLib
+  IoLib
+  UefiBootServicesTableLib
+  UefiRuntimeLib
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gEfiEventReadyToBootGuid
+  gEfiEventVirtualAddressChangeGuid

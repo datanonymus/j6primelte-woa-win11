@@ -1,0 +1,52 @@
+# Proprietary Samsung / Qualcomm firmware blobs & personal device data
+firmware/
+backups/
+*.mdt
+*.b[0-9][0-9]
+WCNSS_qcom_wlan_nv.bin
+WCNSS_qcom_cfg.ini
+WCNSS_wlan_dictionary.dat
+WCNSS_cfg.dat
+WCNSS_mac_cfg.bin
+mac.info
+.mac.info
+wlan_mac.bin
+
+# Windows installation media, virtual disks, and Microsoft SDK/WDK binaries
+*.esd
+*.iso
+*.wim
+*.vhd
+*.vhdx
+reference/
+tools/wdk_arm64/
+tools/
+
+# Signing keys & certificates (generate your own with scripts/new_test_cert.ps1)
+*.pfx
+*.cer
+*.pvk
+*.key
+*.pem
+
+# Build outputs, logs, and local workspace backups
+out/
+drivers/out_arm64/
+Backup_Project/
+repos/
+*.img
+*.fd
+*.aml
+!acpi/Platforms/Samsung/j6primelte/DSDT.aml
+*.efi
+*.sys
+*.cat
+*.obj
+*.lib
+*.map
+*.log
+*.bak
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

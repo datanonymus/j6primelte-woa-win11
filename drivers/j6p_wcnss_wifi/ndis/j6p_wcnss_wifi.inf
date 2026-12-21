@@ -1,0 +1,72 @@
+; Galaxy J6+ (SM-J610F / j6primelte) Qualcomm WCN3610 Wi-Fi (NDIS 6.40 ARM64)
+; Requires Rev-7 UEFI Live Handoff (\EFI\j6p_fw\wcnss\live_handoff.flag) and ACPI\J6PW0001.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = Net
+ClassGuid   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/21/2026,1.0.0.256
+CatalogFile = j6p_wcnss_wifi.cat
+
+[Manufacturer]
+%Provider% = Models,NTarm64
+
+[Models.NTarm64]
+%DeviceName% = J6pWifi.Install, ACPI\J6PW0001
+
+[ControlFlags]
+ExcludeFromSelect = *
+
+[J6pWifi.Install.NT]
+Characteristics    = 0x84
+BusType            = 15
+*IfType            = 71
+*MediaType         = 16
+*PhysicalMediaType = 9
+CopyFiles          = DriverCopy
+AddReg             = NetworkSettings
+
+[J6pWifi.Install.NT.Services]
+AddService = j6p_wcnss_wifi,0x00000002,ServiceInstall
+
+[ServiceInstall]
+DisplayName    = %ServiceName%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 1
+ServiceBinary  = %12%\j6p_wcnss_wifi.sys
+LoadOrderGroup = NDIS
+AddReg         = ServiceParams
+
+[ServiceParams]
+HKR,Parameters,Enable11n,0x00010001,1
+HKR,Parameters,EnableAmpdu,0x00010001,1
+
+[NetworkSettings]
+HKR,Ndi,Service,0,"j6p_wcnss_wifi"
+HKR,Ndi\Interfaces,UpperRange,0,"ndis5"
+HKR,Ndi\Interfaces,LowerRange,0,"wlan"
+HKR,Ndi\Params\NetworkAddress,ParamDesc,0,%AddressName%
+HKR,Ndi\Params\NetworkAddress,type,0,"edit"
+HKR,Ndi\Params\NetworkAddress,LimitText,0,"12"
+HKR,Ndi\Params\NetworkAddress,Optional,0,"1"
+
+[DestinationDirs]
+DriverCopy = 12
+
+[DriverCopy]
+j6p_wcnss_wifi.sys
+
+[SourceDisksNames]
+1 = %DiskName%,,,
+
+[SourceDisksFiles]
+j6p_wcnss_wifi.sys = 1
+
+[Strings]
+Provider    = "datanonymus"
+DeviceName  = "Qualcomm WCN3610 Wi-Fi (J6+)"
+ServiceName = "Galaxy J6+ WCN3610 NDIS 6.40 Wi-Fi"
+DiskName    = "Galaxy J6+ WCN3610 Wi-Fi Driver"
+AddressName = "Network Address"

@@ -1,0 +1,47 @@
+; SPDX-License-Identifier: BSD-2-Clause-Patent
+; Samsung Galaxy J6+ (SM-J610F / j6primelte) Physical Buttons HID Minidriver for Windows 11 ARM64
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %ManufacturerName%
+DriverVer   = 12/21/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+j6p_buttons.sys = 1,,
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTarm64
+
+[Standard.NTarm64]
+%DeviceDesc% = J6pButtons_Inst, ACPI\SAMK0001
+%DeviceDesc% = J6pButtons_Inst, ACPI\VEN_SAMK&DEV_0001
+
+[J6pButtons_Inst.NT]
+CopyFiles = J6pButtons_CopyFiles
+
+[J6pButtons_CopyFiles]
+j6p_buttons.sys
+
+[J6pButtons_Inst.NT.Services]
+AddService = j6p_buttons, 0x00000002, J6pButtons_Service_Inst
+
+[J6pButtons_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\j6p_buttons.sys
+
+[Strings]
+ManufacturerName = "datanonymus"
+DiskName         = "Samsung Galaxy J6+ Physical Buttons"
+DeviceDesc       = "Samsung Galaxy J6+ Physical Buttons"
+ServiceDesc      = "Samsung Galaxy J6+ Physical Buttons"

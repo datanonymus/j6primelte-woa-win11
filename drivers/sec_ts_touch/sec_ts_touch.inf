@@ -1,0 +1,47 @@
+; SPDX-License-Identifier: BSD-2-Clause-Patent
+; Samsung sec_ts (S6D7AT01A01) Touchscreen HID Minidriver for Windows 11 ARM64 (Galaxy J6+ SM-J610F)
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %ManufacturerName%
+DriverVer   = 12/21/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+sec_ts_touch.sys = 1,,
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTarm64
+
+[Standard.NTarm64]
+%DeviceDesc% = SecTs_Inst, ACPI\SECS0048
+%DeviceDesc% = SecTs_Inst, ACPI\VEN_SECS&DEV_0048
+
+[SecTs_Inst.NT]
+CopyFiles = SecTs_CopyFiles
+
+[SecTs_CopyFiles]
+sec_ts_touch.sys
+
+[SecTs_Inst.NT.Services]
+AddService = sec_ts_touch, 0x00000002, SecTs_Service_Inst
+
+[SecTs_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\sec_ts_touch.sys
+
+[Strings]
+ManufacturerName = "datanonymus"
+DiskName         = "Samsung sec_ts Touchscreen"
+DeviceDesc       = "Samsung sec_ts Touchscreen"
+ServiceDesc      = "Samsung sec_ts Touchscreen"

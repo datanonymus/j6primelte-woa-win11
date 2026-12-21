@@ -1,0 +1,14 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = SmBiosTableLib
+  FILE_GUID                      = 6A10F610-5B10-4D01-9A01-8F1C2E4B7A01
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = SmBiosTableLib|DXE_DRIVER
+
+[Sources]
+  SmBiosTableLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec

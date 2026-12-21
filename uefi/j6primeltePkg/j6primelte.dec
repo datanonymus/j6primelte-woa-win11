@@ -1,0 +1,8 @@
+[Defines]
+  DEC_SPECIFICATION              = 0x00010005
+  PACKAGE_NAME                   = j6primeltePkg
+  PACKAGE_GUID                   = 6A10F610-4D53-4891-A001-5A7B9C0D1E01
+  PACKAGE_VERSION                = 0.1
+
+[Includes]
+  Include
