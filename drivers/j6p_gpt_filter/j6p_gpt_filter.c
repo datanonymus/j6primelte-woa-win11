@@ -5,9 +5,10 @@
  *
  * Placed strictly BEFORE partmgr in Class\{4d36e967-e325-11ce-bfc1-08002be10318}
  * UpperFilters. Caches & patches the full 33-sector Primary GPT (LBA 1..33) and
- * matching Backup GPT (LBA 61071327..61071359) in NonPagedPoolNx so stock:
+ * matching Backup GPT (bakLba-32..bakLba) in NonPagedPoolNx so stock:
  *   - p50 (cache,    8814592..9428991,  300 MiB) -> EFI System Partition (ESP)
- *   - p53 (userdata, 9674752..61071319, 24.51 GiB) -> Microsoft Basic Data (WIN)
+ *   - p53 (userdata, 9674752..61071319 on 32 GB / ..122142679 on 64 GB)
+ *                                                -> Microsoft Basic Data (WIN)
  *
  * Data reads/writes to p50 and p53 pass through 1:1 with zero LBA translation,
  * preserving full Pagefile and Minidump support. Writes overlapping Primary or
@@ -30,7 +31,7 @@
 #define GPT_P50_START_LBA           8814592ULL
 #define GPT_P50_END_LBA             9428991ULL
 #define GPT_P53_START_LBA           9674752ULL
-#define GPT_P53_END_LBA             61071319ULL
+#define GPT_P53_MIN_END_LBA         (GPT_P53_START_LBA + 51363840ULL - 1ULL) /* 61038591ULL */
 
 static const UCHAR kJ6pStockDiskGuid[16] = {
     0x32, 0x1B, 0x10, 0x98, 0xE2, 0xBB, 0xF2, 0x4B,
@@ -205,22 +206,26 @@ static VOID InitOverlayCache(PGPT_FILTER_EXT Ext)
     if (memcmp(priHdr, "EFI PART", 8) != 0)
         goto fail;
 
-    ULONG hdrSize    = ReadLe32(priHdr + 12);
-    ULONGLONG bakLba = ReadLe64(priHdr + 32);
-    ULONG numEntries = ReadLe32(priHdr + 80);
-    ULONG entrySize  = ReadLe32(priHdr + 84);
+    ULONG hdrSize           = ReadLe32(priHdr + 12);
+    ULONGLONG bakLba        = ReadLe64(priHdr + 32);
+    ULONGLONG lastUsableLba = ReadLe64(priHdr + 48);
+    ULONG numEntries        = ReadLe32(priHdr + 80);
+    ULONG entrySize         = ReadLe32(priHdr + 84);
     if (hdrSize != 92U || numEntries != 128U || entrySize != 128U || bakLba < 34ULL)
         goto fail;
     if (memcmp(priHdr + 56, kJ6pStockDiskGuid, 16) != 0)
         goto fail;
 
+    ULONGLONG bakEntLba = bakLba - 32ULL;
     UCHAR *p50 = priEnt + (49U * 128U);
     UCHAR *p53 = priEnt + (52U * 128U);
+    ULONGLONG p53End = ReadLe64(p53 + 40);
     if (ReadLe64(p50 + 32) != GPT_P50_START_LBA || ReadLe64(p50 + 40) != GPT_P50_END_LBA ||
-        ReadLe64(p53 + 32) != GPT_P53_START_LBA || ReadLe64(p53 + 40) != GPT_P53_END_LBA)
+        ReadLe64(p53 + 32) != GPT_P53_START_LBA ||
+        p53End < GPT_P53_MIN_END_LBA || p53End > lastUsableLba || p53End >= bakEntLba)
         goto fail;
 
-    /* Patch Type GUIDs: p50 -> ESP, p53 -> Basic Data */
+    /* Patch Type GUIDs: p50 -> ESP, p53 -> Basic Data (preserves real p53 LastLBA) */
     RtlCopyMemory(p50, kEspTypeGuid, 16);
     RtlCopyMemory(p53, kWinTypeGuid, 16);
 
@@ -236,7 +241,6 @@ static VOID InitOverlayCache(PGPT_FILTER_EXT Ext)
     WriteLe32(priHdr + 16, Crc32(priHdr, hdrSize));
 
     /* Mirror into matching Backup GPT */
-    ULONGLONG bakEntLba = bakLba - 32ULL;
     RtlCopyMemory(bakBuf, priEnt, 128U * 128U);
     UCHAR *bakHdr = bakBuf + (32U * SECTOR_SIZE);
     RtlCopyMemory(bakHdr, priHdr, (SIZE_T)SECTOR_SIZE);

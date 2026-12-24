@@ -16,7 +16,7 @@ If you prefer not to trust the prebuilt test-signing certificate (`WoATestSign.c
 ## Step 0 — Prepare Files on Your PC (Before Touching the Phone)
 
 ### What You Need
-- **Phone:** Samsung Galaxy J6+ (`SM-J610F` / `j6primelte`), bootloader unlocked, **TWRP** installed on `recovery` (`mmcblk0p24`).
+- **Phone:** Samsung Galaxy J6+ (`SM-J610F` / `j6primelte`, **3/32 GB** or **4/64 GB**), bootloader unlocked, **TWRP** installed on `recovery` (`mmcblk0p24`).
 - **PC:** Windows 10/11 (PowerShell as **Administrator**), USB cable (**no USB OTG cable needed**).
 - **Android Platform Tools (`adb.exe`)**
 - **Release Package:** `j6primelte-woa-v1.0.0-release.zip` from **GitHub Releases** (includes prebuilt `out\Mu-j6primelte.img`, the 4 signed ARM64 drivers in `drivers\out_arm64\`, and public cert `drivers\out_arm64\WoATestSign.cer` — **no** `.pfx` private key, **no** Windows image, **no** proprietary firmware).
@@ -92,7 +92,7 @@ The J6+ uses a **non-destructive GPT RAM Overlay** that leaves your physical eMM
 | `mmcblk0p23` | `boot` | 32 MiB | `Mu-j6primelte.img` UEFI |
 | `mmcblk0p24` | `recovery` | 32 MiB | **TWRP (UNTOUCHED)** |
 | `mmcblk0p50` | `cache` | **300 MiB** | **EFI System Partition (FAT32 ESP)** |
-| `mmcblk0p53` | `userdata` | **24.51 GiB** | **Windows 11 OS (NTFS `C:`)** |
+| `mmcblk0p53` | `userdata` | **24.51 GiB** (32 GB) / **~53.6 GiB** (64 GB) | **Windows 11 OS (NTFS `C:`)** |
 
 > If `.\out\j6plus_guids.txt` does not exist yet, `deploy_win11_offline.ps1` **automatically creates it** with the stock `SM-J610F` `p50`/`p53` overlay GUIDs.
 
@@ -143,6 +143,7 @@ This does:
 
 ### First Boot & OOBE
 - `windows\unattend.xml` automatically bypasses online OOBE, creates local Admin account **`J6Plus`** (blank password), disables Hibernate/sleep, and enables the floating Touch Keyboard (`TabTip.exe`).
+- **64 GB variant:** After reaching the desktop, open **Disk Management** (`diskmgmt.msc`) → right-click **`C:`** → **Extend Volume** to claim the full `~53.6 GiB`. (**4 GB RAM** variants currently see `~3 GB` / `2.70 GB usable` under the existing MemoryMap.)
 - If you ever land on a network-required OOBE screen manually, press `Shift+F10` (or open Touch Keyboard) and run `OOBE\BYPASSNRO`.
 
 ### Activating Wi-Fi & Remote Desktop (RDP)

@@ -2,7 +2,9 @@
 
 **Release `v1.0.0` — maintained by `datanonymus`**
 
-Native UEFI (`Mu-Silicium`) + custom ARM64 Windows kernel drivers bringing **Windows 11 Pro 21H2 (`22000.318`) ARM64** to the **Samsung Galaxy J6+ (`SM-J610F`, Qualcomm MSM8917 Snapdragon 425, 3 GB RAM, 32 GB eMMC)** — including working **802.11b/g/n internal Wi-Fi (`WCNSS Pronto / WCN3610`)**, 10-point multitouch, hardware buttons, RDP access, and clean shutdown/reboot.
+Native UEFI (`Mu-Silicium`) + custom ARM64 Windows kernel drivers bringing **Windows 11 Pro 21H2 (`22000.318`) ARM64** to the **Samsung Galaxy J6+ (`SM-J610F`, Qualcomm MSM8917 Snapdragon 425, 3/32 GB & 4/64 GB variants)** — including working **802.11b/g/n internal Wi-Fi (`WCNSS Pronto / WCN3610`)**, 10-point multitouch, hardware buttons, RDP access, and clean shutdown/reboot.
+
+> **Variant note:** Both **3/32 GB** and **4/64 GB** eMMC layouts are supported by `j6p_gpt_filter.sys` and `deploy_win11_offline.ps1`. On **64 GB** models, open **Disk Management → Extend Volume `C:`** after first boot to claim the full `~53.6 GiB` partition. On **4 GB RAM** models, Windows currently reports `~3 GB` (`2.70 GB usable`) under the existing MemoryMap.
 
 > [!CAUTION]
 > **READ BEFORE PROCEEDING**
@@ -19,7 +21,7 @@ Native UEFI (`Mu-Silicium`) + custom ARM64 Windows kernel drivers bringing **Win
 | --- | --- | --- |
 | Windows 11 Pro 21H2 (`22000.318`) ARM64 | **Working** | Full desktop boot without USB OTG required |
 | CPU (`4x Cortex-A53`) | **Working** | All 4 cores running at `1.40 GHz` |
-| RAM (`3 GB LPDDR3`) | **Working** | `2.70 GB` usable under 4 GB physical address space |
+| RAM (`3 GB` / `4 GB` LPDDR3) | **Working** | `2.70 GB` usable under 4 GB physical address space (`4 GB` models currently limited to `~3 GB` by MemoryMap) |
 | Display (`S6D7AT0B01`, `720x1480`) | **Working** | Relocated 32-bit BGRX8888 framebuffer (`0xA9000000`, 5 MB) |
 | Touchscreen (`sec_ts` @ I2C2 `0x48`) | **Working** | 10-point multitouch HID minidriver (`sec_ts_touch.sys`) |
 | Physical Buttons (`Power`, `Vol+`, `Vol-`) | **Working** | Direct-MMIO TLMM + PM8937 SPMI HID minidriver (`j6p_buttons.sys`) |
@@ -39,7 +41,7 @@ Native UEFI (`Mu-Silicium`) + custom ARM64 Windows kernel drivers bringing **Win
 ## Key Features in `v1.0.0`
 
 - **Zero-OTG deployment workflow** using a GUID-matched fixed VHD streamed over `adb forward` + `nc`.
-- **Non-destructive GPT RAM Overlay** (`p50` `cache` = 300 MiB ESP, `p53` `userdata` = 24.51 GiB WIN) preserving stock GPT and TWRP on `p24`.
+- **Non-destructive GPT RAM Overlay** (`p50` `cache` = 300 MiB ESP, `p53` `userdata` = 24.51 GiB on 32 GB / `~53.6 GiB` on 64 GB) preserving stock GPT and TWRP on `p24`.
 - **UEFI Rev-7 WCNSS Live Handoff** (`J6pWcnssDxe`) with TrustZone `SMC64` authentication (`PAS_ID=6`).
 - **Dynamic ACPI `_CRS` handoff discovery** in `j6p_wcnss_wifi` to make porting to sibling MSM8917 devices (`J4+`, `J2 Pro`) straightforward.
 - **No diagnostic color bars** in release builds (gated behind `#ifdef J6P_SHUTDOWN_DIAG_BARS`, default OFF).

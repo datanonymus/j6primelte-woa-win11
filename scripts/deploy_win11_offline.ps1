@@ -389,6 +389,112 @@ function Stream-SliceToDevice {
     }
 }
 
+function Test-TwrpDevicePreflight {
+    param(
+        [string]$Adb,
+        [string]$Python,
+        [string]$EspPartName,
+        [string]$WinPartName,
+        [hashtable]$DeviceGuids,
+        [string]$GuidsFile
+    )
+    $EspBlockDev = "/dev/block/$EspPartName"
+    $WinBlockDev = "/dev/block/$WinPartName"
+    $nodeCheck = (& $Adb shell "test -b $EspBlockDev && test -b $WinBlockDev && echo OK || echo MISSING" 2>&1) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $nodeCheck -notmatch "OK") {
+        throw "Pre-flight check failed: $EspBlockDev or $WinBlockDev not visible in TWRP ($($nodeCheck.Trim()))."
+    }
+
+    # Verify real eMMC geometry via sysfs (supports both J6+ 3/32 GB and 4/64 GB)
+    $geomCmd = "cat /sys/block/mmcblk0/$EspPartName/start /sys/block/mmcblk0/$EspPartName/size /sys/block/mmcblk0/$WinPartName/start /sys/block/mmcblk0/$WinPartName/size"
+    $geomRaw = (& $Adb shell $geomCmd 2>&1) -join "`n"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Pre-flight geometry check failed reading /sys/block/mmcblk0/{$EspPartName,$WinPartName}: $($geomRaw.Trim())"
+    }
+    $vals = @($geomRaw -split '\s+' | Where-Object { $_ -match '^\d+$' })
+    if ($vals.Count -ne 4) {
+        throw "Pre-flight geometry check returned unexpected output: '$($geomRaw.Trim())'"
+    }
+    [int64]$p50Start = [int64]$vals[0]
+    [int64]$p50Size  = [int64]$vals[1]
+    [int64]$p53Start = [int64]$vals[2]
+    [int64]$p53Size  = [int64]$vals[3]
+    [int64]$minWinSectors = 51363840
+
+    if ($p50Start -ne 8814592 -or $p50Size -ne 614400) {
+        throw "SAFETY ABORT: Unsupported $EspPartName layout (start=$p50Start size=$p50Size; expected start=8814592 size=614400). This does not match stock Galaxy J6+ (32 GB / 64 GB) PIT."
+    }
+    if ($p53Start -ne 9674752 -or $p53Size -lt $minWinSectors) {
+        throw "SAFETY ABORT: Unsupported $WinPartName layout (start=$p53Start size=$p53Size; expected start=9674752 size>=$minWinSectors). Check device model (e.g. J4+) or repartitioned PIT."
+    }
+
+    $p53Gib = [math]::Round(($p53Size * 512.0) / 1GB, 2)
+    if ($p53Size -ge 90000000) {
+        Write-Host "  Pre-flight geometry OK: Galaxy J6+ 64 GB detected ($EspPartName 300 MiB, $WinPartName $p53Gib GiB / $p53Size sec)." -ForegroundColor Green
+        Write-Host "  TIP (64 GB): After first boot into Windows, open Disk Management and Extend Volume C: to use full ~$p53Gib GiB." -ForegroundColor Cyan
+    } else {
+        Write-Host "  Pre-flight geometry OK: Galaxy J6+ 32 GB detected ($EspPartName 300 MiB, $WinPartName $p53Gib GiB / $p53Size sec)." -ForegroundColor Green
+    }
+
+    # Cross-check live Disk / p50 / p53 GUIDs without requiring sgdisk or hexdump
+    $tmpGptLocal = [System.IO.Path]::GetTempFileName()
+    $tmpPy = [System.IO.Path]::GetTempFileName() + ".py"
+    try {
+        & $Adb shell "dd if=/dev/block/mmcblk0 of=/tmp/j6p_gpt.bin bs=512 count=34 2>/dev/null" | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Pre-flight GPT pull failed; skipping live GUID cross-check."
+            return
+        }
+        & $Adb pull /tmp/j6p_gpt.bin $tmpGptLocal | Out-Null
+        & $Adb shell "rm -f /tmp/j6p_gpt.bin" | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmpGptLocal) -or (Get-Item $tmpGptLocal).Length -lt (34 * 512)) {
+            Write-Warning "Pre-flight GPT pull incomplete; skipping live GUID cross-check."
+            return
+        }
+
+        $pyCode = @'
+import sys, uuid, struct
+data = open(sys.argv[1], "rb").read()
+hdr = data[512:512+92]
+if hdr[:8] != b"EFI PART":
+    print("ERR=NO_EFI_PART")
+    sys.exit(2)
+disk_guid = str(uuid.UUID(bytes_le=hdr[56:72])).upper()
+ent = data[1024:1024+128*128]
+p50_guid = str(uuid.UUID(bytes_le=ent[49*128+16:49*128+32])).upper()
+p53_guid = str(uuid.UUID(bytes_le=ent[52*128+16:52*128+32])).upper()
+p53_end = struct.unpack_from("<Q", ent, 52*128+40)[0]
+print(f"DISK_GUID={disk_guid}")
+print(f"ESP_GUID={p50_guid}")
+print(f"WIN_GUID={p53_guid}")
+print(f"WIN_END_LBA={p53_end}")
+'@
+        $pyCode | Set-Content -Path $tmpPy -Encoding ASCII
+        $liveOut = & $Python $tmpPy $tmpGptLocal 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Pre-flight GPT parse skipped: $($liveOut -join ' ')"
+            return
+        }
+        $live = @{}
+        foreach ($line in $liveOut) {
+            if ($line -match "^([A-Z0-9_]+)=(.+)$") { $live[$Matches[1]] = $Matches[2].ToUpperInvariant() }
+        }
+        $mismatch = $false
+        foreach ($k in @("DISK_GUID", "ESP_GUID", "WIN_GUID")) {
+            if ($DeviceGuids.ContainsKey($k) -and $live.ContainsKey($k) -and $DeviceGuids[$k].ToUpperInvariant() -ne $live[$k]) {
+                Write-Warning "GUID mismatch for ${k}: file='$($DeviceGuids[$k])' vs live='$($live[$k])'. Update $GuidsFile if needed!"
+                $mismatch = $true
+            }
+        }
+        if (-not $mismatch) {
+            Write-Host "  Live GPT GUID check PASSED: DISK, $EspPartName, and $WinPartName match $GuidsFile." -ForegroundColor Green
+        }
+    } finally {
+        & $Adb shell "rm -f /tmp/j6p_gpt.bin" 2>$null | Out-Null
+        Remove-Item -Path $tmpGptLocal, $tmpPy -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # --- Validate required inputs ---
 if (-not $FlashOnly) {
     foreach ($req in @($EsdPath, $DriversDir, $CertPath, $UnattendPath)) {
@@ -424,10 +530,7 @@ try {
         $WinBlockDev = "/dev/block/$WinPartName"
 
         $AdbCheck = Resolve-Adb -Hint $AdbPath
-        $nodeCheck = (& $AdbCheck shell "test -b $EspBlockDev && test -b $WinBlockDev && echo OK || echo MISSING" 2>&1) -join "`n"
-        if ($LASTEXITCODE -ne 0 -or $nodeCheck -notmatch "OK") {
-            throw "Pre-flight check failed: $EspBlockDev or $WinBlockDev not visible in TWRP ($($nodeCheck.Trim()))."
-        }
+        Test-TwrpDevicePreflight -Adb $AdbCheck -Python $Python -EspPartName $EspPartName -WinPartName $WinPartName -DeviceGuids $DeviceGuids -GuidsFile $GuidsFile
 
         $existingImg = Get-DiskImage -ImagePath $VhdPath -ErrorAction SilentlyContinue
         if ($existingImg -and $existingImg.Attached) {
@@ -462,11 +565,7 @@ try {
 
         if (-not $SkipFlash) {
             $AdbCheck = Resolve-Adb -Hint $AdbPath
-            $nodeCheck = (& $AdbCheck shell "test -b $EspBlockDev && test -b $WinBlockDev && echo OK || echo MISSING" 2>&1) -join "`n"
-            if ($LASTEXITCODE -ne 0 -or $nodeCheck -notmatch "OK") {
-                throw "Pre-flight check failed: $EspBlockDev or $WinBlockDev not visible in TWRP ($($nodeCheck.Trim()))."
-            }
-            Write-Host "  Pre-flight check OK: $EspBlockDev (ESP) and $WinBlockDev (WIN) visible in TWRP." -ForegroundColor Green
+            Test-TwrpDevicePreflight -Adb $AdbCheck -Python $Python -EspPartName $EspPartName -WinPartName $WinPartName -DeviceGuids $DeviceGuids -GuidsFile $GuidsFile
         }
 
         $vhdDir = Split-Path -Parent $VhdPath
@@ -697,6 +796,10 @@ try {
 
     Write-Host "`n=== [6/7] Installing UEFI BCD & boot flags ===" -ForegroundColor Yellow
     $bcdStore = "${EspLetter}:\EFI\Microsoft\Boot\BCD"
+    if ($ResumeVhd -and (Test-Path $bcdStore)) {
+        Write-Host "  -ResumeVhd: removing stale BCD store before bcdboot (prevents duplicate entries)..." -ForegroundColor Cyan
+        Remove-Item -Path $bcdStore, "${bcdStore}.LOG*" -Force -ErrorAction SilentlyContinue
+    }
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     & bcdboot "${WinLetter}:\Windows" /s "${EspLetter}:" /f UEFI /c /nofirmwaresync /v
