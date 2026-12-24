@@ -62,6 +62,45 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
             }
         }
 
+        Device (SDC2)
+        {
+            Name (_HID, "QCOM2466")
+            Name (_CID, "PNP0D40")
+            Name (_UID, 1)
+            Name (_CCA, 0)
+
+            Name (_CRS, ResourceTemplate ()
+            {
+                Memory32Fixed (ReadWrite, 0x07864900, 0x00000500)
+                Memory32Fixed (ReadWrite, 0x07864000, 0x00000800)
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, ) { 157 }
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, ) { 253 }
+            })
+
+            Method (_STA, 0, NotSerialized) { Return (0x0F) }
+
+            OperationRegion (S2CD, SystemMemory, 0x01043004, 0x04)
+            Field (S2CD, DWordAcc, NoLock, Preserve)
+            {
+                CDIN, 32
+            }
+
+            Device (CARD)
+            {
+                Name (_ADR, 0)
+                Name (_RMV, 0)
+
+                Method (_STA, 0, NotSerialized)
+                {
+                    If ((CDIN & 1) == 0)
+                    {
+                        Return (0x0F)
+                    }
+                    Return (Zero)
+                }
+            }
+        }
+
         Device (USB0)
         {
             Name (_HID, "PNP0D20")
