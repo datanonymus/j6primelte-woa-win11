@@ -240,8 +240,14 @@ function Get-TwrpDdWritePos {
         [string]$Adb,
         [string]$TargetBlockDev
     )
-    $probe = "for d in /proc/[0-9]*; do [ -r `"`$d/cmdline`" ] || continue; case `"`$(tr '\0' ' ' < `"`$d/cmdline`" 2>/dev/null)`" in *of=${TargetBlockDev}*) for f in `"`$d`"/fd/*; do if [ `"`$(readlink `"`$f`" 2>/dev/null)`" = `"$TargetBlockDev`" ]; then n=`${f##*/}; grep '^pos:' `"`$d/fdinfo/`$n`" 2>/dev/null; exit 0; fi; done;; esac; done"
-    $out = (& $Adb shell $probe 2>$null) -join "`n"
+    $probe = "exec 2>/dev/null; for d in /proc/[0-9]*; do [ -r `$d/cmdline ] || continue; case `$(tr '\0' ' ' < `$d/cmdline) in *of=${TargetBlockDev}*) for f in `$d/fd/*; do case `$(readlink `$f) in ${TargetBlockDev}) grep '^pos:' `$d/fdinfo/`${f##*/}; exit 0;; esac; done;; esac; done; true"
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = (& $Adb shell $probe 2>&1) -join "`n"
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
     if ($out -match 'pos:\s*(\d+)') {
         return [int64]$Matches[1]
     }

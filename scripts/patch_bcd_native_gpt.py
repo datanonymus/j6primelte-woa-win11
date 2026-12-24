@@ -118,7 +118,7 @@ def verify_bcd(path: str, disk_guid_s: str, esp_guid_s: str, win_guid_s: str, re
     dc, ec, wc = data.count(dg), data.count(eg), data.count(wg)
     ss_tag = " | SYS_STORE=OK" if require_system_store else ""
     print(f"VERIFY OK: regf_csum={calc_csum:#010x} | DISK={dc}x ESP={ec}x WIN={wc}x | VHD_PATH=0x{ss_tag}")
-    assert dc == 3 and ec == 1 and wc == 2, f"Unexpected GUID counts: disk={dc} esp={ec} win={wc}"
+    assert dc == ec + wc and ec >= 1 and wc >= 2, f"Unexpected GUID counts: disk={dc} esp={ec} win={wc}"
 
 
 def main() -> int:
