@@ -213,6 +213,14 @@
 #define J6P_S2MU005_SCL_GPIO            19U
 #define J6P_S2MU005_ADDR7               0x3DU
 
+// Read-only Phase 4A probe: S2MU005-FG (0x3B, i2c@11) & LM3632A (0x11, i2c@22)
+#define J6P_FG_SDA_GPIO                 0U
+#define J6P_FG_SCL_GPIO                 1U
+#define J6P_FG_ADDR7                    0x3BU
+#define J6P_BL_SDA_GPIO                 20U
+#define J6P_BL_SCL_GPIO                 21U
+#define J6P_BL_ADDR7                    0x11U
+
 // ---------------------------------------------------------------------------
 // Data types
 // ---------------------------------------------------------------------------
@@ -2912,6 +2920,83 @@ GpioI2cReadReg (
 
 STATIC
 BOOLEAN
+GpioI2cReadReg16Le (
+  IN  UINT32  Sda,
+  IN  UINT32  Scl,
+  IN  UINT8   Addr7,
+  IN  UINT8   Reg,
+  OUT UINT16 *OutVal
+  )
+{
+  UINT32  SaveSda = MmioRead32 (J6P_TLMM_GPIO_CFG (Sda));
+  UINT32  SaveScl = MmioRead32 (J6P_TLMM_GPIO_CFG (Scl));
+  UINT8   Lo = 0, Hi = 0;
+  BOOLEAN Ok;
+
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), (SaveSda & ~0x3FFU) | 0x3U);
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), (SaveScl & ~0x3FFU) | 0x3U);
+  GpioI2cStart (Sda, Scl);
+  Ok  = GpioI2cWriteByte (Sda, Scl, (UINT8)(Addr7 << 1));
+  Ok &= GpioI2cWriteByte (Sda, Scl, Reg);
+  if (Ok) {
+    GpioI2cStart (Sda, Scl);
+    Ok = GpioI2cWriteByte (Sda, Scl, (UINT8)((Addr7 << 1) | 1U));
+    if (Ok) {
+      Lo = GpioI2cReadByte (Sda, Scl, TRUE);
+      Hi = GpioI2cReadByte (Sda, Scl, FALSE);
+    }
+  }
+  GpioI2cStop (Sda, Scl);
+
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), SaveSda);
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), SaveScl);
+  *OutVal = (UINT16)((UINT16)Lo | ((UINT16)Hi << 8));
+  return Ok;
+}
+
+STATIC
+VOID
+J6pDiagBatteryBacklightReadOnly (VOID)
+{
+  // 100% READ-ONLY probe: S2MU005-FG (0x3B, GPIO 0/1) & LM3632A (0x11, GPIO 20/21)
+  STATIC CONST UINT8 kFgRegs[5] = { 0x00U, 0x04U, 0x06U, 0x08U, 0x0EU };
+  UINT16 FgVals[5] = { 0 };
+  UINT32 FgAck = 0U;
+  UINT32 VbatMv = 0U, SocX10 = 0U;
+  INT32  CurMa = 0;
+  UINT8  BlVals[17];
+  UINT32 BlAck = 0U;
+  UINTN  I;
+
+  for (I = 0; I < 5U; I++) {
+    if (GpioI2cReadReg16Le (J6P_FG_SDA_GPIO, J6P_FG_SCL_GPIO, J6P_FG_ADDR7, kFgRegs[I], &FgVals[I])) {
+      FgAck |= (1U << I);
+    }
+  }
+  if (FgAck & BIT1) { VbatMv = ((UINT32)FgVals[1] * 1000U) >> 13; }
+  if (FgAck & BIT2) { CurMa  = -(((INT32)(INT16)FgVals[2]) * 1000) >> 12; }
+  if (FgAck & BIT3) {
+    INT32 RawSoc = (INT32)(INT16)FgVals[3];
+    SocX10 = (RawSoc <= 0) ? 0U : (((UINT32)RawSoc * 1000U) >> 14);
+  }
+  DEBUG ((EFI_D_WARN, "[S2MU005-FG] ack=%02x st=%04x vb=%04x(%umV) cur=%04x(%dmA) soc=%04x(%u.%u%%) cap=%04x\n",
+    FgAck, FgVals[0], FgVals[1], VbatMv, FgVals[2], CurMa,
+    FgVals[3], SocX10 / 10U, SocX10 % 10U, FgVals[4]));
+
+  ZeroMem (BlVals, sizeof (BlVals));
+  for (I = 0; I < 17U; I++) {
+    if (GpioI2cReadReg (J6P_BL_SDA_GPIO, J6P_BL_SCL_GPIO, J6P_BL_ADDR7, (UINT8)(0x01U + I), &BlVals[I])) {
+      BlAck |= (1U << I);
+    }
+  }
+  DEBUG ((EFI_D_WARN, "[LM3632A] ack=%05x r01=%02x %02x %02x %02x %02x %02x %02x %02x\n",
+    BlAck, BlVals[0], BlVals[1], BlVals[2], BlVals[3], BlVals[4], BlVals[5], BlVals[6], BlVals[7]));
+  DEBUG ((EFI_D_WARN, "[LM3632A] r09=%02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
+    BlVals[8], BlVals[9], BlVals[10], BlVals[11], BlVals[12], BlVals[13], BlVals[14], BlVals[15], BlVals[16]));
+}
+
+STATIC
+BOOLEAN
 GpioI2cWriteReg (
   IN UINT32 Sda,
   IN UINT32 Scl,
@@ -3165,6 +3250,9 @@ J6pInitUsbHostDiagForWindows (VOID)
     RstOk ? 1U : 0U, UlpiWr, V1, V0, P1, P0, R04,
     MmioRead32 (J6P_USB_BASE + 0x1A8U),
     MmioRead32 (J6P_USB_BASE + 0x184U)));
+
+  // Phase 4A: 100% read-only diagnostics for S2MU005-FG (0x3B) & LM3632A (0x11)
+  J6pDiagBatteryBacklightReadOnly ();
 }
 
 STATIC

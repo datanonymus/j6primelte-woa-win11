@@ -153,6 +153,19 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
         }
 
         //
+        // Samsung Galaxy J6+ Battery (S2MU005-FG @ 0x3B GPIO 0/1, CHG @ 0x3D GPIO 18/19)
+        // Intentionally omits _CRS to avoid resource conflict with TCS0 TLMM window;
+        // j6p_battery.sys maps only the 4 individual 4 KB TLMM GPIO pages.
+        //
+        Device (BAT0)
+        {
+            Name (_HID, "J6PB0001")
+            Name (_UID, 0)
+
+            Method (_STA, 0, NotSerialized) { Return (0x0F) }
+        }
+
+        //
         // Samsung sec_ts Incell Touchscreen (BLSP1 QUP2 I2C2 @ 0x078B6000, addr 0x48)
         // - Memory[0]: BLSP1 QUP2 I2C2 Controller (0x078B6000, 0x1000)
         // - Memory[1]: TLMM GPIO 0..91 (GPIO 6=SDA, GPIO 7=SCL, GPIO 65=INT)

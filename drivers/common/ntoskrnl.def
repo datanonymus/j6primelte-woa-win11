@@ -2,9 +2,11 @@ LIBRARY ntoskrnl.exe
 EXPORTS
     DbgPrint
     DbgPrintEx
+    ExAcquireFastMutex
     ExAllocatePool2
     ExAllocatePoolWithTag
     ExFreePoolWithTag
+    ExReleaseFastMutex
     ExSetTimerResolution
     IoAcquireRemoveLockEx
     IoAllocateIrp

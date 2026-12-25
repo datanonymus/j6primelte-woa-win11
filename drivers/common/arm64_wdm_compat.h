@@ -78,6 +78,7 @@ typedef ULONG                 MEMORY_CACHING_TYPE;
 #define STATUS_PENDING                ((NTSTATUS)0x00000103L)
 #define STATUS_UNSUCCESSFUL           ((NTSTATUS)0xC0000001L)
 #define STATUS_INVALID_PARAMETER      ((NTSTATUS)0xC000000DL)
+#define STATUS_NO_SUCH_DEVICE         ((NTSTATUS)0xC000000EL)
 #define STATUS_INVALID_DEVICE_REQUEST ((NTSTATUS)0xC0000010L)
 #define STATUS_BUFFER_TOO_SMALL       ((NTSTATUS)0xC0000023L)
 #define STATUS_INSUFFICIENT_RESOURCES ((NTSTATUS)0xC000009AL)
@@ -95,11 +96,13 @@ typedef ULONG                 MEMORY_CACHING_TYPE;
 #define KernelMode           ((KPROCESSOR_MODE)0)
 #define Executive            ((KWAIT_REASON)0)
 #define NotificationEvent    ((EVENT_TYPE)0)
+#define SynchronizationEvent ((EVENT_TYPE)1)
 #define MmNonCached          ((MEMORY_CACHING_TYPE)0)
 #define MmCached             ((MEMORY_CACHING_TYPE)1)
 #define NonPagedPoolNx       512U
 #define FILE_DEVICE_DISK     0x00000007UL
 #define FILE_DEVICE_UNKNOWN  0x00000022UL
+#define FILE_DEVICE_BATTERY  0x00000029UL
 #define FILE_DEVICE_SECURE_OPEN 0x00000100UL
 #define DO_BUFFERED_IO       0x00000004UL
 #define DO_DIRECT_IO         0x00000010UL
@@ -132,13 +135,18 @@ typedef ULONG                 MEMORY_CACHING_TYPE;
 #define IRP_MJ_SHUTDOWN                0x10U
 #define IRP_MJ_CLEANUP                 0x12U
 #define IRP_MJ_POWER                   0x16U
+#define IRP_MJ_SYSTEM_CONTROL          0x17U
 #define IRP_MJ_PNP                     0x1BU
 #define IRP_MJ_MAXIMUM_FUNCTION        0x1BU
 
 #define IRP_MN_START_DEVICE            0x00U
+#define IRP_MN_QUERY_REMOVE_DEVICE     0x01U
 #define IRP_MN_REMOVE_DEVICE           0x02U
 #define IRP_MN_SET_POWER               0x02U
+#define IRP_MN_CANCEL_REMOVE_DEVICE    0x03U
 #define IRP_MN_STOP_DEVICE             0x04U
+#define IRP_MN_QUERY_STOP_DEVICE       0x05U
+#define IRP_MN_CANCEL_STOP_DEVICE      0x06U
 #define IRP_MN_DEVICE_USAGE_NOTIFICATION 0x16U
 #define IRP_MN_SURPRISE_REMOVAL        0x17U
 
@@ -200,6 +208,19 @@ typedef struct _KEVENT {
 typedef struct _KMUTEX {
     _Alignas(8) UCHAR Opaque[0x38];
 } KMUTEX, *PKMUTEX;
+
+typedef struct _FAST_MUTEX {
+    LONG   Count;       /* 0x00 */
+    ULONG  _Pad04;      /* 0x04 */
+    PVOID  Owner;       /* 0x08 */
+    ULONG  Contention;  /* 0x10 */
+    ULONG  _Pad14;      /* 0x14 */
+    KEVENT Event;       /* 0x18..0x2F */
+    ULONG  OldIrql;     /* 0x30 */
+    ULONG  _Pad34;      /* 0x34 */
+} FAST_MUTEX, *PFAST_MUTEX;
+
+_Static_assert(sizeof(FAST_MUTEX) == 0x38, "ARM64 FAST_MUTEX size");
 
 typedef struct _IO_CSQ {
     _Alignas(8) UCHAR Opaque[0x40];
@@ -556,6 +577,8 @@ static inline VOID IoCopyCurrentIrpStackLocationToNext(IN OUT PIRP Irp)
 
 /* Imported ntoskrnl.exe routines */
 ULONG    DbgPrint(CONST CHAR *Format, ...);
+VOID     NTAPI ExAcquireFastMutex(IN OUT PFAST_MUTEX FastMutex);
+VOID     NTAPI ExReleaseFastMutex(IN OUT PFAST_MUTEX FastMutex);
 PVOID    NTAPI ExAllocatePoolWithTag(IN ULONG PoolType, IN SIZE_T NumberOfBytes, IN ULONG Tag);
 VOID     NTAPI ExFreePoolWithTag(IN PVOID P, IN ULONG Tag);
 NTSTATUS NTAPI IoAcquireRemoveLockEx(IN PIO_REMOVE_LOCK RemoveLock, IN PVOID Tag, IN CONST CHAR *File, IN ULONG Line, IN ULONG RemlockSize);
@@ -650,8 +673,147 @@ NTSTATUS NTAPI PsTerminateSystemThread(IN NTSTATUS ExitStatus);
 NTSTATUS NTAPI ZwClose(IN HANDLE Handle);
 NTSTATUS NTAPI ZwWaitForSingleObject(IN HANDLE Handle, IN BOOLEAN Alertable, IN PLARGE_INTEGER Timeout OPTIONAL);
 
+static inline VOID ExInitializeFastMutex(OUT PFAST_MUTEX FastMutex)
+{
+    FastMutex->Count = 1;
+    FastMutex->Owner = NULL;
+    FastMutex->Contention = 0;
+    FastMutex->OldIrql = 0;
+    KeInitializeEvent(&FastMutex->Event, SynchronizationEvent, FALSE);
+}
+
 /* Imported HIDCLASS.SYS routine */
 NTSTATUS NTAPI HidRegisterMinidriver(IN PJ6P_HID_MINIDRIVER_REGISTRATION MinidriverRegistration);
+
+/* Battery Class Driver (battc.sys) definitions verified against WDK batclass.h & poclass.h */
+#define BATTERY_CLASS_MAJOR_VERSION      0x0001U
+#define BATTERY_CLASS_MINOR_VERSION      0x0000U
+#define BATTERY_CLASS_MINOR_VERSION_1    0x0001U
+
+#define BATTERY_SYSTEM_BATTERY           0x80000000UL
+#define BATTERY_CAPACITY_RELATIVE        0x40000000UL
+#define BATTERY_SEALED                   0x10000000UL
+
+#define BATTERY_UNKNOWN_CAPACITY         0xFFFFFFFFUL
+#define BATTERY_UNKNOWN_TIME             0xFFFFFFFFUL
+#define BATTERY_UNKNOWN_VOLTAGE          0xFFFFFFFFUL
+#define BATTERY_UNKNOWN_RATE             ((LONG)0x80000000L)
+
+#define BATTERY_POWER_ON_LINE            0x00000001UL
+#define BATTERY_DISCHARGING              0x00000002UL
+#define BATTERY_CHARGING                 0x00000004UL
+#define BATTERY_CRITICAL                 0x00000008UL
+
+#define BATTERY_TAG_INVALID              0x00000000UL
+#define MAX_BATTERY_STRING_SIZE          128U
+
+typedef enum _BATTERY_QUERY_INFORMATION_LEVEL {
+    BatteryInformation = 0,
+    BatteryGranularityInformation,
+    BatteryTemperature,
+    BatteryEstimatedTime,
+    BatteryDeviceName,
+    BatteryManufactureDate,
+    BatteryManufactureName,
+    BatteryUniqueID,
+    BatterySerialNumber
+} BATTERY_QUERY_INFORMATION_LEVEL;
+
+typedef enum _BATTERY_SET_INFORMATION_LEVEL {
+    BatteryCriticalBias = 0,
+    BatteryCharge,
+    BatteryDischarge,
+    BatteryChargingSource,
+    BatteryChargerId,
+    BatteryChargerStatus
+} BATTERY_SET_INFORMATION_LEVEL;
+
+typedef struct _BATTERY_INFORMATION {
+    ULONG Capabilities;
+    UCHAR Technology;
+    UCHAR Reserved[3];
+    UCHAR Chemistry[4];
+    ULONG DesignedCapacity;
+    ULONG FullChargedCapacity;
+    ULONG DefaultAlert1;
+    ULONG DefaultAlert2;
+    ULONG CriticalBias;
+    ULONG CycleCount;
+} BATTERY_INFORMATION, *PBATTERY_INFORMATION;
+
+typedef struct _BATTERY_REPORTING_SCALE {
+    ULONG Granularity;
+    ULONG Capacity;
+} BATTERY_REPORTING_SCALE, *PBATTERY_REPORTING_SCALE;
+
+typedef struct _BATTERY_STATUS {
+    ULONG PowerState;
+    ULONG Capacity;
+    ULONG Voltage;
+    LONG  Rate;
+} BATTERY_STATUS, *PBATTERY_STATUS;
+
+typedef struct _BATTERY_NOTIFY {
+    ULONG PowerState;
+    ULONG LowCapacity;
+    ULONG HighCapacity;
+} BATTERY_NOTIFY, *PBATTERY_NOTIFY;
+
+typedef NTSTATUS (NTAPI *PBCLASS_QUERY_TAG_CALLBACK)(IN PVOID Context, OUT PULONG BatteryTag);
+typedef NTSTATUS (NTAPI *PBCLASS_QUERY_INFORMATION_CALLBACK)(
+    IN PVOID Context,
+    IN ULONG BatteryTag,
+    IN BATTERY_QUERY_INFORMATION_LEVEL Level,
+    IN LONG AtRate,
+    OUT PVOID Buffer,
+    IN ULONG BufferLength,
+    OUT PULONG ReturnedLength);
+typedef NTSTATUS (NTAPI *PBCLASS_SET_INFORMATION_CALLBACK)(
+    IN PVOID Context,
+    IN ULONG BatteryTag,
+    IN BATTERY_SET_INFORMATION_LEVEL Level,
+    IN PVOID Buffer OPTIONAL);
+typedef NTSTATUS (NTAPI *PBCLASS_QUERY_STATUS_CALLBACK)(
+    IN PVOID Context,
+    IN ULONG BatteryTag,
+    OUT PBATTERY_STATUS BatteryStatus);
+typedef NTSTATUS (NTAPI *PBCLASS_SET_STATUS_NOTIFY_CALLBACK)(
+    IN PVOID Context,
+    IN ULONG BatteryTag,
+    IN PBATTERY_NOTIFY BatteryNotify);
+typedef NTSTATUS (NTAPI *PBCLASS_DISABLE_STATUS_NOTIFY_CALLBACK)(IN PVOID Context);
+
+typedef struct _BATTERY_MINIPORT_INFO_V1_1 {
+    USHORT                                 MajorVersion;
+    USHORT                                 MinorVersion;
+    PVOID                                  Context;
+    PBCLASS_QUERY_TAG_CALLBACK             QueryTag;
+    PBCLASS_QUERY_INFORMATION_CALLBACK     QueryInformation;
+    PBCLASS_SET_INFORMATION_CALLBACK       SetInformation;
+    PBCLASS_QUERY_STATUS_CALLBACK          QueryStatus;
+    PBCLASS_SET_STATUS_NOTIFY_CALLBACK     SetStatusNotify;
+    PBCLASS_DISABLE_STATUS_NOTIFY_CALLBACK DisableStatusNotify;
+    PDEVICE_OBJECT                         Pdo;
+    PUNICODE_STRING                        DeviceName;
+    PDEVICE_OBJECT                         Fdo;
+} BATTERY_MINIPORT_INFO_V1_1, *PBATTERY_MINIPORT_INFO_V1_1;
+
+_Static_assert(sizeof(BATTERY_INFORMATION) == 0x24, "BATTERY_INFORMATION size");
+_Static_assert(sizeof(BATTERY_REPORTING_SCALE) == 0x08, "BATTERY_REPORTING_SCALE size");
+_Static_assert(sizeof(BATTERY_STATUS) == 0x10, "BATTERY_STATUS size");
+_Static_assert(sizeof(BATTERY_NOTIFY) == 0x0C, "BATTERY_NOTIFY size");
+_Static_assert(sizeof(BATTERY_MINIPORT_INFO_V1_1) == 0x58, "ARM64 BATTERY_MINIPORT_INFO_V1_1 size");
+
+NTSTATUS NTAPI BatteryClassInitializeDevice(IN PBATTERY_MINIPORT_INFO_V1_1 MiniportInfo, OUT PVOID *ClassData);
+NTSTATUS NTAPI BatteryClassUnload(IN PVOID ClassData);
+NTSTATUS NTAPI BatteryClassIoctl(IN PVOID ClassData, IN OUT PIRP Irp);
+NTSTATUS NTAPI BatteryClassStatusNotify(IN PVOID ClassData);
+NTSTATUS NTAPI BatteryClassSystemControl(
+    IN PVOID ClassData,
+    IN PVOID WmiLibContext,
+    IN PDEVICE_OBJECT DeviceObject,
+    IN OUT PIRP Irp,
+    OUT PVOID Disposition);
 
 #ifndef KeAcquireSpinLock
 #define KeAcquireSpinLock(SpinLock, OldIrql) (*(OldIrql) = KeAcquireSpinLockRaiseToDpc(SpinLock))

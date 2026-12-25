@@ -1,0 +1,48 @@
+; SPDX-License-Identifier: BSD-2-Clause-Patent
+; Samsung Galaxy J6+ (SM-J610F / j6primelte) Battery Miniclass Driver for Windows 11 ARM64
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Battery
+ClassGuid   = {72631e54-78a4-11d0-bcf7-00aa00b7b32a}
+Provider    = %ManufacturerName%
+DriverVer   = 12/25/2026,1.0.0.0
+CatalogFile = j6p_battery.cat
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+j6p_battery.sys = 1,,
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTarm64
+
+[Standard.NTarm64]
+%DeviceDesc% = J6pBattery_Inst, ACPI\J6PB0001
+%DeviceDesc% = J6pBattery_Inst, ACPI\VEN_J6PB&DEV_0001
+
+[J6pBattery_Inst.NT]
+CopyFiles = J6pBattery_CopyFiles
+
+[J6pBattery_CopyFiles]
+j6p_battery.sys
+
+[J6pBattery_Inst.NT.Services]
+AddService = j6p_battery, 0x00000002, J6pBattery_Service_Inst
+
+[J6pBattery_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\j6p_battery.sys
+
+[Strings]
+ManufacturerName = "datanonymus"
+DiskName         = "Samsung Galaxy J6+ Battery"
+DeviceDesc       = "Samsung Galaxy J6+ Battery (S2MU005)"
+ServiceDesc      = "Samsung Galaxy J6+ Battery Miniclass Driver"
