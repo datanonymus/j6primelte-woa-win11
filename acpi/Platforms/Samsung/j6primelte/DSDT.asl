@@ -105,6 +105,7 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
         {
             Name (_HID, "PNP0D20")
             Name (_UID, 0)
+            Name (_HRV, 1)
             Name (_CCA, 0)
 
             Name (_CRS, ResourceTemplate ()
@@ -112,6 +113,41 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
                 Memory32Fixed (ReadWrite, 0x078DB100, 0x00000300)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, ) { 166 }
             })
+
+            OperationRegion (UREG, SystemMemory, 0x078DB090, 0x11C)
+            Field (UREG, DWordAcc, NoLock, Preserve)
+            {
+                ABST, 32,
+                Offset (0x08),
+                AHMD, 32,
+                Offset (0xF4),
+                PRTS, 32,
+                Offset (0x118),
+                MODE, 32
+            }
+
+            Method (_DSM, 4, Serialized)
+            {
+                If ((Arg0 == ToUUID ("ce2ee385-00e6-48cb-9f05-2edb927c4899")) &&
+                    (Arg1 == Zero))
+                {
+                    If (Arg2 == Zero)
+                    {
+                        Return (Buffer () { 0x03 })
+                    }
+
+                    If (Arg2 == One)
+                    {
+                        ABST = Zero
+                        AHMD = 8
+                        PRTS = ((PRTS & 0x3FFFFFFF) | 0x80000000)
+                        MODE = 0x13
+                        Return (Zero)
+                    }
+                }
+
+                Return (Buffer () { Zero })
+            }
 
             Method (_STA, 0, NotSerialized) { Return (0x0F) }
         }
