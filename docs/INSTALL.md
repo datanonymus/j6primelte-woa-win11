@@ -1,8 +1,8 @@
 # Installation Guide — Windows 11 Pro 21H2 ARM64 on Galaxy J6+ (`SM-J610F`)
 
-This guide is for **end users** installing from the prebuilt **`j6primelte-woa-v1.0.0-release.zip`** package on **GitHub Releases** — **no WSL2, Windows SDK, WDK, or compiling required**.
+This guide is for **end users** installing from the prebuilt **`j6primelte-woa-v1.1.0-release.zip`** package on **GitHub Releases** — **no WSL2, Windows SDK, WDK, or compiling required**.
 
-If you prefer not to trust the prebuilt test-signing certificate (`WoATestSign.cer`) and want to generate your own certificate and compile UEFI + drivers from source, follow **[docs/BUILD.md](docs/BUILD.md)** first, then return here at **Step 1**.
+If you prefer not to trust the prebuilt test-signing certificate (`WoATestSign.cer`) and want to generate your own certificate and compile UEFI + drivers from source, follow **[BUILD.md](BUILD.md)** first, then return here at **Step 1**.
 
 > [!CAUTION]
 > **Critical Safety Rules**
@@ -19,11 +19,11 @@ If you prefer not to trust the prebuilt test-signing certificate (`WoATestSign.c
 - **Phone:** Samsung Galaxy J6+ (`SM-J610F` / `j6primelte`, **3/32 GB** or **4/64 GB**), bootloader unlocked, **TWRP** installed on `recovery` (`mmcblk0p24`).
 - **PC:** Windows 10/11 (PowerShell as **Administrator**), USB cable (**no USB OTG cable needed**).
 - **Android Platform Tools (`adb.exe`)**
-- **Release Package:** `j6primelte-woa-v1.0.0-release.zip` from **GitHub Releases** (includes prebuilt `out\Mu-j6primelte.img`, the 4 signed ARM64 drivers in `drivers\out_arm64\`, and public cert `drivers\out_arm64\WoATestSign.cer` — **no** `.pfx` private key, **no** Windows image, **no** proprietary firmware).
+- **Release Package:** `j6primelte-woa-v1.1.0-release.zip` from **GitHub Releases** (includes prebuilt `out\Mu-j6primelte.img`, the 6 signed ARM64 drivers + `j6p_brightness_tray.exe` in `drivers\out_arm64\`, and public cert `drivers\out_arm64\WoATestSign.cer` — **no** `.pfx` private key, **no** Windows image, **no** proprietary firmware).
 - **Windows 11 21H2 ARM64 ESD:** `22000.318.211104-1236.co_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd` (verify Windows 11 Pro index with `dism /Get-WimInfo /WimFile:<path>.esd` — usually **Index `6`**).
 
 ### Setup Folder & `adb` on `PATH`
-1. Extract `j6primelte-woa-v1.0.0-release.zip` to a short folder (e.g., `D:\J6P_WoA`).
+1. Extract `j6primelte-woa-v1.1.0-release.zip` to a short folder (e.g., `D:\J6P_WoA`).
 2. Place `22000.318.211104-1236.co_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd` directly inside `D:\J6P_WoA\`.
 3. Open **PowerShell as Administrator**, `cd` into that folder, and make sure `adb.exe` is on `PATH` (to avoid `'adb' is not recognized`):
 
@@ -162,3 +162,65 @@ This does:
    ```
 3. In TWRP: **Wipe → Format Data** (`p53` back to ext4) and **Wipe → Advanced Wipe → Cache** (`p50` back to ext4).
 4. Tap **Reboot → System** to boot back into stock Android.
+
+---
+
+## Step 6 — Stage 2 Drivers: Battery / Hot-Plug OTG, Backlight & Brightness Tray
+
+> [!IMPORTANT]
+> **UEFI Requirement:** Stage 2 drivers require UEFI **`v1.1.0`** (`out\Mu-j6primelte.img` from the `v1.1.0` release) or newer flashed to `mmcblk0p23`. This UEFI build exposes `BAT0` (`ACPI\J6PB0001`), `BL00` (`ACPI\J6PL0001`), `USB0` (`ACPI\PNP0D20`), `WIFI` (`ACPI\J6PW0001`), and `SDC2` in `DSDT.aml`, and unconditionally applies Samsung's Femto PHY host tuning (`ULPI 0x81=0x33, 0x82=0x14`) so hot-plug OTG runs at 480 Mbps High-Speed without rebooting. When building UEFI from source in `v1.1.0`, the build outputs `out\Mu-j6primelte.img` directly with full Stage 2 support already included.
+
+**Prerequisites (if installing on an existing Windows 11 image):**
+- Ensure **Test Signing** is enabled (`bcdedit /set testsigning on`) and your `WoATestSign.cer` is installed in both `LocalMachine\Root` and `LocalMachine\TrustedPublisher`. (Offline installs created by `deploy_win11_offline.ps1` already have both configured.)
+- To build `j6p_battery.{sys,cat}`, `j6p_backlight.{sys,cat}`, and `j6p_brightness_tray.exe` from source, see **[BUILD.md](BUILD.md)**.
+
+### 6.1 — Install `j6p_battery` (Fuel Gauge + 33W Dynamic Charging + Hot-Plug OTG)
+From an **elevated PowerShell / Command Prompt** on the phone, inside the folder containing `j6p_battery.inf`, `j6p_battery.sys`, and `j6p_battery.cat` (e.g., `drivers\out_arm64\j6p_battery\`):
+
+```powershell
+pnputil /add-driver ".\j6p_battery.inf" /install
+```
+
+Verify the native Windows battery icon appears on the Taskbar, and monitor S2MU005 (`0x3B` / `0x3D`) and the Phase 4C hot-plug State Machine in real time using `scripts\j6p_batt_diag.ps1`:
+
+```powershell
+# Single snapshot
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\j6p_batt_diag.ps1"
+
+# Live monitor (1-second interval, Ctrl+C to stop)
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\j6p_batt_diag.ps1" -Watch -IntervalSec 1
+```
+
+Expected states under `[State Machine (Phase 4C)]`: `IDLE (0)`, `OTG (1)`, `CHG_DCP (2)` (`1000/1150 mA`, `MIVR 4300 mV`), `CHG_CDP (3)`, `CHG_SDP (4)` (`500/500 mA`), `FAULT_COOLDOWN (5)`, `SHUTDOWN (6)`.
+
+### 6.2 — Install `j6p_backlight` (TI `LM3632A` Hardware Brightness)
+From an **elevated PowerShell / Command Prompt** on the phone, inside the folder containing `j6p_backlight.inf`, `j6p_backlight.sys`, and `j6p_backlight.cat` (e.g., `drivers\out_arm64\j6p_backlight\`):
+
+```powershell
+pnputil /add-driver ".\j6p_backlight.inf" /install
+```
+
+Quick control via `scripts\j6p_brightness.ps1` (talks to `\\.\J6pBacklight`, kernel clamped `[64..2047]`):
+
+```powershell
+# Open compact WinForms slider GUI (5%..100%)
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\j6p_brightness.ps1"
+
+# Read current brightness & read-only LM3632A registers
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\j6p_brightness.ps1" -Get
+
+# Set by percentage (5..100) or raw 11-bit value (64..2047)
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\j6p_brightness.ps1" -Set 60
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\j6p_brightness.ps1" -Raw 1024
+```
+
+### 6.3 — Install Fluent Brightness System Tray (`j6p_brightness_tray.exe`)
+No Administrator privileges are required. Place `scripts\install_brightness_tray.ps1` in the **same folder** as `j6p_brightness_tray.exe` (e.g., `drivers\out_arm64\j6p_backlight\`), then run:
+
+```powershell
+# Install to %LOCALAPPDATA%\J6P\, register HKCU Run autostart, and launch immediately
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\install_brightness_tray.ps1"
+
+# Uninstall and remove autostart entry
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\install_brightness_tray.ps1" -Uninstall
+```

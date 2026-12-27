@@ -1,8 +1,8 @@
 # Build from Source Guide (Developers) — Galaxy J6+ (`SM-J610F` / `j6primelte`)
 
-Follow this guide if you want to **generate your own test-signing certificate**, **build UEFI (`Mu-j6primelte.img`) and all 4 ARM64 Windows drivers from source**, audit binaries, or package a release ZIP.
+Follow this guide if you want to **generate your own test-signing certificate**, **build UEFI (`Mu-j6primelte.img`), all 6 ARM64 Windows kernel drivers, and `j6p_brightness_tray.exe` from source**, audit binaries, or package a release ZIP.
 
-**Complete Steps 1–4 entirely on your PC first**, then switch to **[INSTALL.md](../INSTALL.md)** (starting at Step 1) to back up your phone and deploy.
+**Complete Steps 1–4 entirely on your PC first**, then switch to **[INSTALL.md](INSTALL.md)** (starting at Step 1) to back up your phone and deploy.
 
 ---
 
@@ -16,7 +16,7 @@ Follow this guide if you want to **generate your own test-signing certificate**,
 - **External UEFI repositories:**
   - `Mu-Silicium` (`https://github.com/Project-Silicium/Mu-Silicium`)
   - `Silicium-ACPI` (`https://github.com/Project-Silicium/Silicium-ACPI`)
-- **Optional (for `audit_arm64_drivers.sh` only):** Windows 11 21H2 (`22000.318`) ARM64 `ntoskrnl.exe`, `hidclass.sys`, and `ndis.sys` placed at `.\reference\win11_arm64_ref\`.
+- **Optional (for `audit_arm64_drivers.sh` only):** Windows 11 21H2 (`22000.318`) ARM64 `ntoskrnl.exe`, `hidclass.sys`, `ndis.sys`, and `battc.sys` placed at `.\reference\win11_arm64_ref\`.
 
 ---
 
@@ -57,43 +57,50 @@ wsl bash "./scripts/build_j6plus_uefi.sh"
 | **`Mu-j6primelte.img`** | Final boot image with the required 16-byte `SEANDROIDENFORCE` trailer — **the ONLY file used to flash `mmcblk0p23`**. |
 | `SILICIUM_UEFI.fd` | EDK2 firmware volume reference output. |
 
-### Pre-Flash UEFI Verification Checklist
-- `DSDT.aml` compiled via `iasl -tc DSDT.asl` contains both `J6PW0001` and `_DIS` (enables Device Manager **Disable Device**).
+### Pre-Flash UEFI Verification Checklist (`v1.1.0`)
+- `DSDT.aml` compiled via `iasl -tc DSDT.asl` contains `BAT0`/`J6PB0001`, `BL00`/`J6PL0001`, `USB0`/`PNP0D20`/`USBH`, `WIFI`/`J6PW0001`/`_DIS` (enables Device Manager **Disable Device**), and `SDC2`.
 - `FADT` has `Flags = 0x00100000` (S0ix **OFF**) and `ArmBootArch = 0x0001`.
 - All **7/7** runtime drivers link `BaseDebugLibNull` and **none** link `RamFbSerialPortLib` (`ResetSystemRuntimeDxe` also has `TimerLib=False`).
 - `.\out\Mu-j6primelte.img` ends with exact 16-byte ASCII `SEANDROIDENFORCE`.
 
 ---
 
-## Step 3 — Build & Sign All 4 ARM64 Windows Drivers (`/fd SHA256 /ph`)
+## Step 3 — Build & Sign All 6 ARM64 Drivers & Brightness Tray (`/fd SHA256 /ph`)
+
+`scripts/build_arm64_drivers.sh` builds `sec_ts_touch.sys`, `j6p_buttons.sys`, `j6p_gpt_filter.sys`, `j6p_battery.sys`, and `j6p_backlight.sys` (with `/SECTION:.text,ERP /SECTION:.rdata,RP /SECTION:.data,RWP` so `j6p_battery` and `j6p_backlight` are strictly `NOT_PAGED`).
 
 ```powershell
 wsl bash "./scripts/build_arm64_drivers.sh"
 wsl bash "./scripts/build_j6p_wifi_arm64.sh"
+wsl bash "./tools/j6p_brightness_tray/build_arm64_tray.sh"
 
 $sdk      = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64"
 $signtool = "$sdk\signtool.exe"
 $makecat  = "$sdk\makecat.exe"
 $pfx      = ".\drivers\out_arm64\WoATestSign.pfx"
 
-# Sign all 4 .sys drivers with /ph (Page Hashes REQUIRED for boot-start drivers!)
+# Sign all 6 .sys drivers with /ph (Page Hashes REQUIRED for boot-start drivers!)
 @(
     ".\drivers\out_arm64\sec_ts_touch\sec_ts_touch.sys",
     ".\drivers\out_arm64\j6p_buttons\j6p_buttons.sys",
     ".\drivers\out_arm64\j6p_gpt_filter\j6p_gpt_filter.sys",
-    ".\drivers\out_arm64\j6p_wcnss_wifi\j6p_wcnss_wifi.sys"
+    ".\drivers\out_arm64\j6p_wcnss_wifi\j6p_wcnss_wifi.sys",
+    ".\drivers\out_arm64\j6p_battery\j6p_battery.sys",
+    ".\drivers\out_arm64\j6p_backlight\j6p_backlight.sys"
 ) | ForEach-Object {
     & $signtool sign /f $pfx /p woatest /fd SHA256 /ph $_
     if ($LASTEXITCODE -ne 0) { throw "signtool failed: $_" }
 }
 
-# Build and sign the Wi-Fi catalog (.cat) for online pnputil install
+# Build and sign catalogs (.cat) for online pnputil install
 Copy-Item ".\drivers\j6p_wcnss_wifi\ndis\j6p_wcnss_wifi.cdf" ".\drivers\out_arm64\j6p_wcnss_wifi\" -Force
 Push-Location ".\drivers\out_arm64\j6p_wcnss_wifi"
 & $makecat -v j6p_wcnss_wifi.cdf
 Pop-Location
 & $signtool sign /f $pfx /p woatest /fd SHA256 ".\drivers\out_arm64\j6p_wcnss_wifi\j6p_wcnss_wifi.cat"
 if ($LASTEXITCODE -ne 0) { throw "signtool failed on j6p_wcnss_wifi.cat" }
+
+# Create/sign j6p_battery.cat and j6p_backlight.cat (SHA256 catalog v2) similarly using makecat + signtool
 ```
 
 ---
@@ -103,27 +110,28 @@ if ($LASTEXITCODE -ne 0) { throw "signtool failed on j6p_wcnss_wifi.cat" }
 If you modified driver source code, verify PE flags (`/TSAWARE:NO`, `.reloc`, checksum, signature) and 100% real `22000.318` kernel exports:
 
 ```powershell
-# Extract the 3 reference binaries from Windows 11 21H2 ARM64 ESD (Index 6), e.g. with 7-Zip:
+# Extract the 4 reference binaries from Windows 11 21H2 ARM64 ESD (Index 6), e.g. with 7-Zip:
 7z e ".\22000.318.211104-1236.co_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd" `
     6\Windows\System32\ntoskrnl.exe `
     6\Windows\System32\drivers\hidclass.sys `
     6\Windows\System32\drivers\ndis.sys `
+    6\Windows\System32\drivers\battc.sys `
     -o".\reference\win11_arm64_ref"
 
 # (Or copy them from W:\Windows\System32\ and W:\Windows\System32\drivers\ after dism /Apply-Image.)
 wsl bash "./scripts/audit_arm64_drivers.sh"
 ```
 
-Confirm **`ALL AUDITS PASSED!`** (`sec_ts_touch` 31/31, `j6p_buttons` 26/26, `j6p_gpt_filter` 26/26, `j6p_wcnss_wifi` 55/55).
+Confirm **`ALL AUDITS PASSED!`** (`sec_ts_touch` 31/31, `j6p_buttons` 26/26, `j6p_gpt_filter` 26/26, `j6p_wcnss_wifi` 55/55, `j6p_battery` 40/40, `j6p_backlight` 25/25).
 
 ---
 
 ## Step 5 — Optional: Package GitHub Release ZIP
 
-To create a clean, audited end-user archive (`j6primelte-woa-v1.0.0-release.zip` + `SHA256SUMS.txt`) containing **only** the repo source, `out\Mu-j6primelte.img`, the 4 signed drivers, and public `WoATestSign.cer` (strictly blocking `.pfx`, `firmware/`, `mac.info`, `.esd`, `.vhd`, `backups/`, etc.):
+To create a clean, audited end-user archive (`j6primelte-woa-v1.1.0-release.zip` + `SHA256SUMS.txt`) containing **only** the repo source, `out\Mu-j6primelte.img`, the 6 signed ARM64 drivers + `j6p_brightness_tray.exe`, and public `WoATestSign.cer` (strictly blocking `.pfx`, `firmware/`, `mac.info`, `.esd`, `.vhd`, `backups/`, etc.):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\package_release_zip.ps1" -Version "v1.0.0"
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\package_release_zip.ps1" -Version "v1.1.0"
 ```
 
-Once everything is built and signed on your PC, proceed to **[INSTALL.md](../INSTALL.md) → Step 1** to back up your device and deploy.
+Once everything is built and signed on your PC, proceed to **[INSTALL.md](INSTALL.md) → Step 1** to back up your device and deploy.
