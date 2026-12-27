@@ -20,7 +20,9 @@ exports = {
     "hidclass.sys": load_exports(f"{REF_DIR}/hidclass.sys"),
     "ndis.sys":     load_exports(f"{REF_DIR}/ndis.sys"),
 }
-print(f"Loaded real Win11 22000.318 ARM64 exports: ntoskrnl={len(exports['ntoskrnl.exe'])}, hidclass={len(exports['hidclass.sys'])}, ndis={len(exports['ndis.sys'])}")
+if os.path.exists(f"{REF_DIR}/battc.sys"):
+    exports["battc.sys"] = load_exports(f"{REF_DIR}/battc.sys")
+print(f"Loaded real Win11 22000.318 ARM64 exports: ntoskrnl={len(exports['ntoskrnl.exe'])}, hidclass={len(exports['hidclass.sys'])}, ndis={len(exports['ndis.sys'])}, battc={len(exports.get('battc.sys', []))}")
 
 targets = [
     f"{DRV_DIR}/sec_ts_touch/sec_ts_touch.sys",
@@ -28,6 +30,10 @@ targets = [
     f"{DRV_DIR}/j6p_gpt_filter/j6p_gpt_filter.sys",
     f"{DRV_DIR}/j6p_wcnss_wifi/j6p_wcnss_wifi.sys",
 ]
+if os.path.exists(f"{DRV_DIR}/j6p_battery/j6p_battery.sys"):
+    targets.append(f"{DRV_DIR}/j6p_battery/j6p_battery.sys")
+if os.path.exists(f"{DRV_DIR}/j6p_backlight/j6p_backlight.sys"):
+    targets.append(f"{DRV_DIR}/j6p_backlight/j6p_backlight.sys")
 
 failed = False
 for path in targets:

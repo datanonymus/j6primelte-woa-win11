@@ -2,9 +2,11 @@ LIBRARY ntoskrnl.exe
 EXPORTS
     DbgPrint
     DbgPrintEx
+    ExAcquireFastMutex
     ExAllocatePool2
     ExAllocatePoolWithTag
     ExFreePoolWithTag
+    ExReleaseFastMutex
     ExSetTimerResolution
     IoAcquireRemoveLockEx
     IoAllocateIrp
@@ -15,12 +17,14 @@ EXPORTS
     IoCancelIrp
     IoCompleteRequest
     IoCreateDevice
+    IoCreateSymbolicLink
     IoCsqInitialize
     IoCsqInitializeEx
     IoCsqInsertIrp
     IoCsqInsertIrpEx
     IoCsqRemoveNextIrp
     IoDeleteDevice
+    IoDeleteSymbolicLink
     IoDetachDevice
     IoForwardIrpSynchronously
     IoFreeIrp
@@ -29,6 +33,7 @@ EXPORTS
     IoInitializeRemoveLockEx
     IoQueueWorkItem
     IoRegisterLastChanceShutdownNotification
+    IoRegisterShutdownNotification
     IoReleaseRemoveLockAndWaitEx
     IoReleaseRemoveLockEx
     IoUnregisterShutdownNotification

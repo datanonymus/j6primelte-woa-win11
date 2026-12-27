@@ -35,6 +35,7 @@
 #define GCC_USB_HS_AHB_CBCR         0x01841008
 #define GCC_USB_HS_SYSTEM_CMD_RCGR  0x01841010
 #define GCC_USB_HS_SYSTEM_CFG_RCGR  0x01841014
+#define GCC_USB2A_PHY_SLEEP_CBCR    0x0184102C
 #define GCC_USB_HS_PHY_CFG_AHB_CBCR 0x01841030
 
 #define USB_HS_BASE                 0x078DB000
@@ -149,8 +150,8 @@ STATIC
 VOID
 InitUsbHsHostMode (VOID)
 {
-  // Keep USB_HS clocks enabled and reset ChipIdea controller into Host Mode
-  MmioWrite32 (GCC_USB_HS_SYSTEM_CFG_RCGR, 0x0000010F);
+  // Keep USB_HS clocks enabled at J6+ nominal 133.33 MHz (GPLL0 / 6)
+  MmioWrite32 (GCC_USB_HS_SYSTEM_CFG_RCGR, 0x0000010B);
   MmioOr32    (GCC_USB_HS_SYSTEM_CMD_RCGR, BIT0);
   for (UINTN i = 0; i < 10000; i++) {
     if ((MmioRead32 (GCC_USB_HS_SYSTEM_CMD_RCGR) & BIT0) == 0) {
@@ -158,8 +159,29 @@ InitUsbHsHostMode (VOID)
     }
   }
   MmioOr32 (GCC_USB_HS_AHB_CBCR,         BIT0);
+  for (UINTN i = 0; i < 10000; i++) {
+    if ((MmioRead32 (GCC_USB_HS_AHB_CBCR) & BIT31) == 0) {
+      break;
+    }
+  }
+  MmioOr32 (GCC_USB2A_PHY_SLEEP_CBCR,    BIT0);
+  for (UINTN i = 0; i < 10000; i++) {
+    if ((MmioRead32 (GCC_USB2A_PHY_SLEEP_CBCR) & BIT31) == 0) {
+      break;
+    }
+  }
   MmioOr32 (GCC_USB_HS_PHY_CFG_AHB_CBCR, BIT0);
+  for (UINTN i = 0; i < 10000; i++) {
+    if ((MmioRead32 (GCC_USB_HS_PHY_CFG_AHB_CBCR) & BIT31) == 0) {
+      break;
+    }
+  }
   MmioOr32 (GCC_USB_HS_SYSTEM_CBCR,      BIT0);
+  for (UINTN i = 0; i < 10000; i++) {
+    if ((MmioRead32 (GCC_USB_HS_SYSTEM_CBCR) & BIT31) == 0) {
+      break;
+    }
+  }
 
   MmioAnd32 (USB_HS_USBCMD, ~BIT0);
   MmioOr32  (USB_HS_USBCMD, BIT1);

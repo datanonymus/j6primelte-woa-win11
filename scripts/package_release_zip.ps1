@@ -2,7 +2,7 @@
 .SYNOPSIS
     Packages a clean GitHub Release archive (j6primelte-woa-<Version>-release.zip)
     plus SHA256SUMS.txt containing source, docs, scripts, prebuilt Mu-j6primelte.img,
-    the 4 signed ARM64 drivers, and public WoATestSign.cer ONLY.
+    the 6 signed ARM64 drivers + j6p_brightness_tray.exe, and public WoATestSign.cer ONLY.
 
 .DESCRIPTION
     Hard fail-fast gates block any forbidden files (.pfx, private keys, firmware/,
@@ -14,7 +14,7 @@ param(
     [string]$RepoRoot = "",
     [string]$BinariesRoot = "",
     [string]$OutDir = "",
-    [string]$Version = "v1.0.0"
+    [string]$Version = "v1.1.0"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,7 +30,7 @@ function Resolve-Abs {
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
     $parent = Split-Path -Parent $PSScriptRoot
     $relCandidate = Join-Path $parent "release\j6primelte-woa-win11"
-    if (Test-Path -LiteralPath (Join-Path $relCandidate "INSTALL.md")) {
+    if ((Test-Path -LiteralPath (Join-Path $relCandidate "docs\INSTALL.md")) -and (Test-Path -LiteralPath (Join-Path $relCandidate "README.md"))) {
         $RepoRoot = $relCandidate
     } else {
         $RepoRoot = $parent
@@ -48,6 +48,8 @@ Write-Host "  BinariesRoot: $BinariesRoot"
 Write-Host "  OutDir:       $OutDir"
 
 if (-not (Test-Path -LiteralPath $RepoRoot))     { throw "RepoRoot not found: $RepoRoot" }
+if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot "README.md")))       { throw "README.md not found in RepoRoot: $RepoRoot" }
+if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot "docs\INSTALL.md"))) { throw "docs\INSTALL.md not found in RepoRoot: $RepoRoot" }
 if (-not (Test-Path -LiteralPath $BinariesRoot)) { throw "BinariesRoot not found: $BinariesRoot" }
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
@@ -83,7 +85,7 @@ New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
 try {
     Write-Host "`n[1/5] Copying clean repository files..." -ForegroundColor Yellow
-    $topFiles = @('README.md', 'INSTALL.md', 'KNOWN_ISSUES.md', 'LICENSE', '.gitignore')
+    $topFiles = @('README.md', 'LICENSE', '.gitignore')
     foreach ($f in $topFiles) {
         $src = Join-Path $RepoRoot $f
         if (Test-Path -LiteralPath $src) {
@@ -91,8 +93,8 @@ try {
         }
     }
 
-    $topDirs = @('docs', 'scripts', 'windows', 'uefi', 'acpi', 'drivers')
-    $skipDirs = @('out_arm64', '__pycache__', '.git')
+    $topDirs = @('docs', 'scripts', 'windows', 'uefi', 'acpi', 'drivers', 'tools')
+    $skipDirs = @('out_arm64', '__pycache__', '.git', 'wdk_arm64')
     foreach ($d in $topDirs) {
         $srcRoot = Join-Path $RepoRoot $d
         if (-not (Test-Path -LiteralPath $srcRoot)) { continue }
@@ -143,14 +145,27 @@ try {
         "j6p_gpt_filter\j6p_gpt_filter.sys",
         "j6p_wcnss_wifi\j6p_wcnss_wifi.sys",
         "j6p_wcnss_wifi\j6p_wcnss_wifi.inf",
-        "j6p_wcnss_wifi\j6p_wcnss_wifi.cat"
+        "j6p_wcnss_wifi\j6p_wcnss_wifi.cat",
+        "j6p_battery\j6p_battery.sys",
+        "j6p_battery\j6p_battery.inf",
+        "j6p_battery\j6p_battery.cat",
+        "j6p_backlight\j6p_backlight.sys",
+        "j6p_backlight\j6p_backlight.inf",
+        "j6p_backlight\j6p_backlight.cat",
+        "j6p_backlight\j6p_brightness_tray.exe",
+        "j6p_backlight\install_brightness_tray.ps1"
     )
     $signedVerifyList = @(
         "sec_ts_touch\sec_ts_touch.sys",
         "j6p_buttons\j6p_buttons.sys",
         "j6p_gpt_filter\j6p_gpt_filter.sys",
         "j6p_wcnss_wifi\j6p_wcnss_wifi.sys",
-        "j6p_wcnss_wifi\j6p_wcnss_wifi.cat"
+        "j6p_wcnss_wifi\j6p_wcnss_wifi.cat",
+        "j6p_battery\j6p_battery.sys",
+        "j6p_battery\j6p_battery.cat",
+        "j6p_backlight\j6p_backlight.sys",
+        "j6p_backlight\j6p_backlight.cat",
+        "j6p_backlight\j6p_brightness_tray.exe"
     )
 
     foreach ($df in $driverFiles) {
@@ -159,6 +174,13 @@ try {
         $dst = Join-Path $stageDir ("drivers\out_arm64\" + $df)
         New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
         Copy-Item -LiteralPath $src -Destination $dst -Force
+
+        if ($df -eq "j6p_gpt_filter\j6p_gpt_filter.sys") {
+            $gptLen = (Get-Item -LiteralPath $dst).Length
+            if ($gptLen -lt 10900) {
+                throw "REFUSING legacy 32GB-only j6p_gpt_filter.sys ($gptLen B < 10900 B). Use the 32/64GB build!"
+            }
+        }
 
         if ($signedVerifyList -contains $df) {
             $sig = Get-AuthenticodeSignature -LiteralPath $dst
@@ -218,7 +240,12 @@ try {
         "drivers\out_arm64\j6p_buttons\j6p_buttons.sys",
         "drivers\out_arm64\j6p_gpt_filter\j6p_gpt_filter.sys",
         "drivers\out_arm64\j6p_wcnss_wifi\j6p_wcnss_wifi.sys",
-        "drivers\out_arm64\j6p_wcnss_wifi\j6p_wcnss_wifi.cat"
+        "drivers\out_arm64\j6p_wcnss_wifi\j6p_wcnss_wifi.cat",
+        "drivers\out_arm64\j6p_battery\j6p_battery.sys",
+        "drivers\out_arm64\j6p_battery\j6p_battery.cat",
+        "drivers\out_arm64\j6p_backlight\j6p_backlight.sys",
+        "drivers\out_arm64\j6p_backlight\j6p_backlight.cat",
+        "drivers\out_arm64\j6p_backlight\j6p_brightness_tray.exe"
     )
     foreach ($ht in $hashTargets) {
         $hp = Join-Path $stageDir $ht

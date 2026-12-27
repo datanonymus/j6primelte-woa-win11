@@ -1,0 +1,9 @@
+LIBRARY battc.sys
+EXPORTS
+    BatteryClassInitializeDevice
+    BatteryClassIoctl
+    BatteryClassQueryWmiDataBlock
+    BatteryClassStatusNotify
+    BatteryClassSystemControl
+    BatteryClassUnload
+    BatteryClassUpdateData

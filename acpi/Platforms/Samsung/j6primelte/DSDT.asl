@@ -62,10 +62,50 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
             }
         }
 
+        Device (SDC2)
+        {
+            Name (_HID, "QCOM2466")
+            Name (_CID, "PNP0D40")
+            Name (_UID, 1)
+            Name (_CCA, 0)
+
+            Name (_CRS, ResourceTemplate ()
+            {
+                Memory32Fixed (ReadWrite, 0x07864900, 0x00000500)
+                Memory32Fixed (ReadWrite, 0x07864000, 0x00000800)
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, ) { 157 }
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, ) { 253 }
+            })
+
+            Method (_STA, 0, NotSerialized) { Return (0x0F) }
+
+            OperationRegion (S2CD, SystemMemory, 0x01043004, 0x04)
+            Field (S2CD, DWordAcc, NoLock, Preserve)
+            {
+                CDIN, 32
+            }
+
+            Device (CARD)
+            {
+                Name (_ADR, 0)
+                Name (_RMV, 0)
+
+                Method (_STA, 0, NotSerialized)
+                {
+                    If ((CDIN & 1) == 0)
+                    {
+                        Return (0x0F)
+                    }
+                    Return (Zero)
+                }
+            }
+        }
+
         Device (USB0)
         {
             Name (_HID, "PNP0D20")
             Name (_UID, 0)
+            Name (_HRV, 1)
             Name (_CCA, 0)
 
             Name (_CRS, ResourceTemplate ()
@@ -73,6 +113,77 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
                 Memory32Fixed (ReadWrite, 0x078DB100, 0x00000300)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, ) { 166 }
             })
+
+            OperationRegion (USBH, SystemMemory, 0x078DB000, 0x400)
+            Field (USBH, DWordAcc, NoLock, Preserve)
+            {
+                Offset (0x90),
+                ABST, 32,
+                Offset (0x98),
+                AHMD, 32,
+                Offset (0x9C),
+                GCFG, 32,
+                Offset (0xA0),
+                GCF2, 32,
+                Offset (0x184),
+                PRTS, 32,
+                Offset (0x1A8),
+                MODE, 32,
+                Offset (0x380),
+                APFC, 32
+            }
+
+            Method (_DSM, 4, Serialized)
+            {
+                If ((Arg0 == ToUUID ("ce2ee385-00e6-48cb-9f05-2edb927c4899")) &&
+                    (Arg1 == Zero))
+                {
+                    If (Arg2 == Zero)
+                    {
+                        Return (Buffer () { 0x03 })
+                    }
+
+                    If (Arg2 == One)
+                    {
+                        ABST = Zero
+                        AHMD = 8
+                        GCFG = (GCFG & 0xFFFFFFEF)
+                        GCF2 = (GCF2 & 0xFFF7FFFF)
+                        APFC = (APFC & 0xFFFFFFFE)
+                        PRTS = ((PRTS & 0x3FFFFFFF) | 0x80000000)
+                        MODE = 0x13
+                        Return (Zero)
+                    }
+                }
+
+                Return (Buffer () { Zero })
+            }
+
+            Method (_STA, 0, NotSerialized) { Return (0x0F) }
+        }
+
+        //
+        // Samsung Galaxy J6+ Battery (S2MU005-FG @ 0x3B GPIO 0/1, CHG @ 0x3D GPIO 18/19)
+        // Intentionally omits _CRS to avoid resource conflict with TCS0 TLMM window;
+        // j6p_battery.sys maps only the 4 individual 4 KB TLMM GPIO pages.
+        //
+        Device (BAT0)
+        {
+            Name (_HID, "J6PB0001")
+            Name (_UID, 0)
+
+            Method (_STA, 0, NotSerialized) { Return (0x0F) }
+        }
+
+        //
+        // Samsung Galaxy J6+ LCD Backlight (TI LM3632A @ 0x11, i2c@22: GPIO 20/21)
+        // Intentionally omits _CRS to avoid resource conflict with TCS0 TLMM window;
+        // j6p_backlight.sys maps only the 2 individual 4 KB TLMM GPIO pages.
+        //
+        Device (BL00)
+        {
+            Name (_HID, "J6PL0001")
+            Name (_UID, 0)
 
             Method (_STA, 0, NotSerialized) { Return (0x0F) }
         }
