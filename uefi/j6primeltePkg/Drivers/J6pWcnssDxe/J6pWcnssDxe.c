@@ -3374,11 +3374,9 @@ J6pInitUsbHostDiagForWindows (VOID)
   UsbUlpiRead (0x96U, &R96);
   UsbUlpiWrite (0x96U, (UINT8)(R96 & ~0x03U)); // clear aboot dp-manual-pullup
 
-  if (OtgEnabled) {
-    // Samsung J6+ msm_otg_host_phy_tune: host-mode HS PHY tuning (NO extra POR)
-    if (UsbUlpiWrite (0x81U, 0x33U)) { UlpiWr |= BIT3; }
-    if (UsbUlpiWrite (0x82U, 0x14U)) { UlpiWr |= BIT4; }
-  }
+  // Samsung J6+ msm_otg_host_phy_tune: always apply (NO extra POR) so hot-plug OTG in Windows gets 480 Mbps HS
+  if (UsbUlpiWrite (0x81U, 0x33U)) { UlpiWr |= BIT3; }
+  if (UsbUlpiWrite (0x82U, 0x14U)) { UlpiWr |= BIT4; }
 
   MmioWrite32 (J6P_USB_BASE + 0x1A8U, 0x13U);
   MmioWrite32 (

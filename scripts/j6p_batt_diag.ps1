@@ -435,6 +435,41 @@ function Show-Snapshot {
     Write-Host ("  0x19 OSC_BST   : 0x{0:X2} -> osc_bst={1}" -f $r[0x19], $oscBst)
     Write-Host ("  0x1D T_EN_OTG  : 0x{0:X2} -> t_en_otg={1}" -f $r[0x1D], $tEnOtg)
     Write-Host ""
+    if (($ack -band 0x08000000) -ne 0) {
+        $smRaw       = [int]$d.Reserved
+        $drvStateVal = $smRaw -band 0x0F
+        $faultVal    = ($smRaw -shr 4) -band 0x0F
+        $otgToggles  = ($smRaw -shr 8) -band 0x0F
+        $writeErrs   = ($smRaw -shr 12) -band 0x0F
+        $drvStateStr = switch ($drvStateVal) {
+            0 { 'IDLE' }
+            1 { 'OTG' }
+            2 { 'CHG_DCP' }
+            3 { 'CHG_CDP' }
+            4 { 'CHG_SDP' }
+            5 { 'FAULT_COOLDOWN' }
+            6 { 'SHUTDOWN' }
+            default { "UNKNOWN($drvStateVal)" }
+        }
+        $faultStr = switch ($faultVal) {
+            0 { 'NONE' }
+            1 { 'DETACH_ADC' }
+            2 { 'ST3_FAULT' }
+            3 { 'VBUS_UNEXPECTED' }
+            4 { 'VMID_DROP' }
+            5 { 'OPMODE_LOST' }
+            6 { 'I2C_WRITE_ERR' }
+            7 { 'WHITELIST_DENY' }
+            default { "UNKNOWN($faultVal)" }
+        }
+        Write-Host "[State Machine (Phase 4C)]" -ForegroundColor Yellow
+        Write-Host ("  DriverState    : {0} ({1})" -f $drvStateStr, $drvStateVal)
+        Write-Host ("  LastFault      : {0} ({1})" -f $faultStr, $faultVal)
+        Write-Host ("  OtgToggleCount : {0} (mod 16)" -f $otgToggles)
+        Write-Host ("  WriteErrCount  : {0} (sat 15)" -f $writeErrs)
+        Write-Host ("  Raw Reserved   : 0x{0:X4}" -f $smRaw)
+        Write-Host ""
+    }
     $pairs = for ($i = 0; $i -lt $script:RegAddrs.Count; $i++) { '{0:X2}={1:X2}' -f $script:RegAddrs[$i], $d.Regs[$i] }
     Write-Host ("Raw 0x3D: {0}" -f ($pairs -join ' '))
 }

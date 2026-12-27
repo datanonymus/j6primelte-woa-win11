@@ -33,6 +33,7 @@ EXPORTS
     IoInitializeRemoveLockEx
     IoQueueWorkItem
     IoRegisterLastChanceShutdownNotification
+    IoRegisterShutdownNotification
     IoReleaseRemoveLockAndWaitEx
     IoReleaseRemoveLockEx
     IoUnregisterShutdownNotification

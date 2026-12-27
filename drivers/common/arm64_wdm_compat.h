@@ -620,6 +620,7 @@ NTSTATUS NTAPI IoDeleteSymbolicLink(IN PUNICODE_STRING SymbolicLinkName);
 VOID     NTAPI IoDetachDevice(IN OUT PDEVICE_OBJECT TargetDevice);
 VOID     NTAPI IoInitializeRemoveLockEx(OUT PIO_REMOVE_LOCK Lock, IN ULONG AllocateTag, IN ULONG MaxLockedMinutes, IN ULONG HighWatermark, IN ULONG RemlockSize);
 NTSTATUS NTAPI IoRegisterLastChanceShutdownNotification(IN PDEVICE_OBJECT DeviceObject);
+NTSTATUS NTAPI IoRegisterShutdownNotification(IN PDEVICE_OBJECT DeviceObject);
 VOID     NTAPI IoReleaseRemoveLockAndWaitEx(IN PIO_REMOVE_LOCK RemoveLock, IN PVOID Tag, IN ULONG RemlockSize);
 VOID     NTAPI IoReleaseRemoveLockEx(IN PIO_REMOVE_LOCK RemoveLock, IN PVOID Tag, IN ULONG RemlockSize);
 VOID     NTAPI IoUnregisterShutdownNotification(IN PDEVICE_OBJECT DeviceObject);
