@@ -116,4 +116,5 @@ j6primelte-woa-win11/
 - **[bargmy](https://github.com/bargmy)** — `J250_Windows_Drivers` (WCN3610 Wi-Fi driver foundation & MSM8917 Cajon/Adreno research) and MSM8917 UEFI / PIL reference (`kernel_samsung_msm8917_UEFI`).
 - **[Project Silicium / Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium)** — UEFI framework and MSM8917 ACPI templates.
 - **[skglab-dev](https://github.com/skglab-dev)** — Early Snapdragon 425/435 WoA research and driver patterns.
+- **[ishu110901](https://github.com/ishu110901)** — Tester, helped identify bugs and provided the necessary information to fix the partitioning issue on the 64 GB variant.
 - **AI Agent Collaboration** — Developed transparently with AI coding agent assistance for cross-compilation debugging, disassembly verification, PE/COFF binary auditing, hardware reverse engineering, and documentation.
