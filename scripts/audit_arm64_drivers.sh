@@ -32,6 +32,8 @@ targets = [
 ]
 if os.path.exists(f"{DRV_DIR}/j6p_battery/j6p_battery.sys"):
     targets.append(f"{DRV_DIR}/j6p_battery/j6p_battery.sys")
+if os.path.exists(f"{DRV_DIR}/j6p_backlight/j6p_backlight.sys"):
+    targets.append(f"{DRV_DIR}/j6p_backlight/j6p_backlight.sys")
 
 failed = False
 for path in targets:

@@ -17,12 +17,14 @@ EXPORTS
     IoCancelIrp
     IoCompleteRequest
     IoCreateDevice
+    IoCreateSymbolicLink
     IoCsqInitialize
     IoCsqInitializeEx
     IoCsqInsertIrp
     IoCsqInsertIrpEx
     IoCsqRemoveNextIrp
     IoDeleteDevice
+    IoDeleteSymbolicLink
     IoDetachDevice
     IoForwardIrpSynchronously
     IoFreeIrp

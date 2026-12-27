@@ -38,6 +38,21 @@
 #define J6P_ALERT1_MWH          635U   /* ~5%  */
 #define J6P_ALERT2_MWH          1270U  /* ~10% */
 
+#define IOCTL_J6P_BATT_DIAG_READ    0x00226000U /* CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_READ_ACCESS) */
+#define STATUS_INVALID_DEVICE_STATE ((NTSTATUS)0xC0000184L)
+#define J6P_BATT_DIAG_REG_COUNT     24U
+
+typedef struct _J6P_BATT_DIAG_DATA {
+    ULONG  Version;
+    ULONG  AckMask;
+    UCHAR  Regs[J6P_BATT_DIAG_REG_COUNT];
+    USHORT RawVbat;
+    USHORT RawCur;
+    USHORT RawSoc;
+    USHORT Reserved;
+} J6P_BATT_DIAG_DATA, *PJ6P_BATT_DIAG_DATA;
+_Static_assert(sizeof(J6P_BATT_DIAG_DATA) == 40, "J6P_BATT_DIAG_DATA must be 40 bytes");
+
 typedef struct _J6P_BATT_EXT {
     PDEVICE_OBJECT LowerDevice;
     PDEVICE_OBJECT Pdo;
@@ -172,12 +187,10 @@ static BOOLEAN I2cReadReg8(PUCHAR Sda, PUCHAR Scl, UCHAR Addr7, UCHAR Reg, UCHAR
         return FALSE;
     volatile ULONG *sdaCfg = (volatile ULONG *)Sda;
     volatile ULONG *sclCfg = (volatile ULONG *)Scl;
-    ULONG saveSda = J6pReadReg32(sdaCfg);
-    ULONG saveScl = J6pReadReg32(sclCfg);
     BOOLEAN ok;
 
-    J6pWriteReg32(sdaCfg, (saveSda & ~0x3FFU) | 0x3U);
-    J6pWriteReg32(sclCfg, (saveScl & ~0x3FFU) | 0x3U);
+    J6pWriteReg32(sdaCfg, (J6pReadReg32(sdaCfg) & ~0x3FFU) | 0x3U);
+    J6pWriteReg32(sclCfg, (J6pReadReg32(sclCfg) & ~0x3FFU) | 0x3U);
     I2cStart(Sda, Scl);
     ok  = I2cWriteByte(Sda, Scl, (UCHAR)(Addr7 << 1));
     ok &= I2cWriteByte(Sda, Scl, Reg);
@@ -188,8 +201,6 @@ static BOOLEAN I2cReadReg8(PUCHAR Sda, PUCHAR Scl, UCHAR Addr7, UCHAR Reg, UCHAR
             *OutVal = I2cReadByte(Sda, Scl, FALSE);
     }
     I2cStop(Sda, Scl);
-    J6pWriteReg32(sdaCfg, saveSda);
-    J6pWriteReg32(sclCfg, saveScl);
     return ok;
 }
 
@@ -199,13 +210,11 @@ static BOOLEAN I2cReadReg16Le(PUCHAR Sda, PUCHAR Scl, UCHAR Addr7, UCHAR Reg, US
         return FALSE;
     volatile ULONG *sdaCfg = (volatile ULONG *)Sda;
     volatile ULONG *sclCfg = (volatile ULONG *)Scl;
-    ULONG saveSda = J6pReadReg32(sdaCfg);
-    ULONG saveScl = J6pReadReg32(sclCfg);
     UCHAR lo = 0, hi = 0;
     BOOLEAN ok;
 
-    J6pWriteReg32(sdaCfg, (saveSda & ~0x3FFU) | 0x3U);
-    J6pWriteReg32(sclCfg, (saveScl & ~0x3FFU) | 0x3U);
+    J6pWriteReg32(sdaCfg, (J6pReadReg32(sdaCfg) & ~0x3FFU) | 0x3U);
+    J6pWriteReg32(sclCfg, (J6pReadReg32(sclCfg) & ~0x3FFU) | 0x3U);
     I2cStart(Sda, Scl);
     ok  = I2cWriteByte(Sda, Scl, (UCHAR)(Addr7 << 1));
     ok &= I2cWriteByte(Sda, Scl, Reg);
@@ -218,8 +227,6 @@ static BOOLEAN I2cReadReg16Le(PUCHAR Sda, PUCHAR Scl, UCHAR Addr7, UCHAR Reg, US
         }
     }
     I2cStop(Sda, Scl);
-    J6pWriteReg32(sdaCfg, saveSda);
-    J6pWriteReg32(sclCfg, saveScl);
     *OutVal = (USHORT)((USHORT)lo | ((USHORT)hi << 8));
     return ok;
 }
@@ -454,20 +461,22 @@ static NTSTATUS NTAPI BattQueryStatus(
     BOOLEAN dummy = FALSE;
     (void)SampleBattery(ext, &dummy);
 
+    BATTERY_STATUS localStatus;
     KIRQL irql;
     KeAcquireSpinLock(&ext->StateLock, &irql);
     if (ext->HasGoodSample) {
-        BatteryStatus->PowerState = ext->LastPowerState;
-        BatteryStatus->Capacity   = ext->LastCapacityMwh;
-        BatteryStatus->Voltage    = ext->LastVoltageMv;
-        BatteryStatus->Rate       = ext->LastRateMw;
+        localStatus.PowerState = ext->LastPowerState;
+        localStatus.Capacity   = ext->LastCapacityMwh;
+        localStatus.Voltage    = ext->LastVoltageMv;
+        localStatus.Rate       = ext->LastRateMw;
     } else {
-        BatteryStatus->PowerState = BATTERY_POWER_ON_LINE;
-        BatteryStatus->Capacity   = BATTERY_UNKNOWN_CAPACITY;
-        BatteryStatus->Voltage    = BATTERY_UNKNOWN_VOLTAGE;
-        BatteryStatus->Rate       = BATTERY_UNKNOWN_RATE;
+        localStatus.PowerState = BATTERY_POWER_ON_LINE;
+        localStatus.Capacity   = BATTERY_UNKNOWN_CAPACITY;
+        localStatus.Voltage    = BATTERY_UNKNOWN_VOLTAGE;
+        localStatus.Rate       = BATTERY_UNKNOWN_RATE;
     }
     KeReleaseSpinLock(&ext->StateLock, irql);
+    *BatteryStatus = localStatus;
     return STATUS_SUCCESS;
 }
 
@@ -482,9 +491,10 @@ static NTSTATUS NTAPI BattSetStatusNotify(
     if (BatteryTag == BATTERY_TAG_INVALID || BatteryTag != ext->BatteryTag)
         return STATUS_NO_SUCH_DEVICE;
 
+    BATTERY_NOTIFY localNotify = *BatteryNotify;
     KIRQL irql;
     KeAcquireSpinLock(&ext->StateLock, &irql);
-    ext->Notify = *BatteryNotify;
+    ext->Notify = localNotify;
     ext->NotifyEnabled = TRUE;
     KeReleaseSpinLock(&ext->StateLock, irql);
     return STATUS_SUCCESS;
@@ -541,7 +551,7 @@ static NTSTATUS StartBattery(PJ6P_BATT_EXT Ext)
     BATTERY_MINIPORT_INFO_V1_1 info;
     RtlZeroMemory(&info, sizeof(info));
     info.MajorVersion        = BATTERY_CLASS_MAJOR_VERSION;
-    info.MinorVersion        = BATTERY_CLASS_MINOR_VERSION_1;
+    info.MinorVersion        = BATTERY_CLASS_MINOR_VERSION;
     info.Context             = Ext;
     info.QueryTag            = BattQueryTag;
     info.QueryInformation    = BattQueryInformation;
@@ -550,7 +560,7 @@ static NTSTATUS StartBattery(PJ6P_BATT_EXT Ext)
     info.SetStatusNotify     = BattSetStatusNotify;
     info.DisableStatusNotify = BattDisableStatusNotify;
     info.Pdo                 = Ext->Pdo;
-    info.Fdo                 = Ext->Fdo;
+    info.Fdo                 = NULL;
 
     NTSTATUS st = BatteryClassInitializeDevice(&info, &Ext->ClassData);
     if (!NT_SUCCESS(st)) {
@@ -577,6 +587,31 @@ static NTSTATUS NTAPI DispatchCreateClose(PDEVICE_OBJECT Device, PIRP Irp)
     return CompleteIrp(Irp, STATUS_SUCCESS, 0);
 }
 
+static VOID ReadDiagSnapshot(PJ6P_BATT_EXT Ext, OUT PJ6P_BATT_DIAG_DATA OutDiag)
+{
+    static const UCHAR kChgRegs[J6P_BATT_DIAG_REG_COUNT] = {
+        0x00U, 0x04U, 0x05U, 0x08U, 0x09U, 0x0AU, 0x0BU, 0x0CU,
+        0x0EU, 0x0FU, 0x10U, 0x12U, 0x13U, 0x14U, 0x15U, 0x16U,
+        0x19U, 0x1AU, 0x1DU, 0x49U, 0x4AU, 0xB2U, 0xB5U, 0xB8U
+    };
+
+    RtlZeroMemory(OutDiag, sizeof(*OutDiag));
+    OutDiag->Version = 1U;
+
+    ExAcquireFastMutex(&Ext->I2cMutex);
+    for (ULONG i = 0; i < J6P_BATT_DIAG_REG_COUNT; ++i) {
+        if (I2cReadReg8(Ext->ChgSdaPage, Ext->ChgSclPage, J6P_CHG_ADDR7, kChgRegs[i], &OutDiag->Regs[i]))
+            OutDiag->AckMask |= (1U << i);
+    }
+    if (I2cReadReg16Le(Ext->FgSdaPage, Ext->FgSclPage, J6P_FG_ADDR7, S2MU005_FG_REG_RVBAT, &OutDiag->RawVbat))
+        OutDiag->AckMask |= (1U << 24);
+    if (I2cReadReg16Le(Ext->FgSdaPage, Ext->FgSclPage, J6P_FG_ADDR7, S2MU005_FG_REG_RCURCC, &OutDiag->RawCur))
+        OutDiag->AckMask |= (1U << 25);
+    if (I2cReadReg16Le(Ext->FgSdaPage, Ext->FgSclPage, J6P_FG_ADDR7, S2MU005_FG_REG_RSOC, &OutDiag->RawSoc))
+        OutDiag->AckMask |= (1U << 26);
+    ExReleaseFastMutex(&Ext->I2cMutex);
+}
+
 static NTSTATUS NTAPI DispatchDeviceControl(PDEVICE_OBJECT Device, PIRP Irp)
 {
     PJ6P_BATT_EXT ext = (PJ6P_BATT_EXT)Device->DeviceExtension;
@@ -584,11 +619,37 @@ static NTSTATUS NTAPI DispatchDeviceControl(PDEVICE_OBJECT Device, PIRP Irp)
     if (!NT_SUCCESS(st))
         return CompleteIrp(Irp, st, 0);
 
+    PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
+    ULONG ioctl = sp->Parameters.DeviceIoControl.IoControlCode;
+    if (ioctl == IOCTL_J6P_BATT_DIAG_READ) {
+        if (KeGetCurrentIrql() != PASSIVE_LEVEL) {
+            st = CompleteIrp(Irp, STATUS_INVALID_DEVICE_STATE, 0);
+        } else if (!ext->ChgSdaPage || !ext->ChgSclPage || !ext->FgSdaPage || !ext->FgSclPage) {
+            st = CompleteIrp(Irp, STATUS_DEVICE_NOT_READY, 0);
+        } else if (sp->Parameters.DeviceIoControl.OutputBufferLength < sizeof(J6P_BATT_DIAG_DATA) ||
+                   !Irp->AssociatedIrp.SystemBuffer) {
+            st = CompleteIrp(Irp, STATUS_BUFFER_TOO_SMALL, 0);
+        } else {
+            J6P_BATT_DIAG_DATA localDiag;
+            ReadDiagSnapshot(ext, &localDiag);
+            RtlCopyMemory(Irp->AssociatedIrp.SystemBuffer, &localDiag, sizeof(localDiag));
+            st = CompleteIrp(Irp, STATUS_SUCCESS, sizeof(localDiag));
+        }
+        IoReleaseRemoveLockEx(&ext->RemoveLock, Irp, sizeof(IO_REMOVE_LOCK));
+        return st;
+    }
+
     if (ext->ClassReady && ext->ClassData) {
         st = BatteryClassIoctl(ext->ClassData, Irp);
         if (st == STATUS_NOT_SUPPORTED) {
-            IoSkipCurrentIrpStackLocation(Irp);
-            st = IoCallDriver(ext->LowerDevice, Irp);
+            ULONG devType = (ioctl >> 16) & 0xFFFFU;
+            if (devType == 0x0032U) { /* FILE_DEVICE_ACPI */
+                Irp->IoStatus.Status = STATUS_NOT_SUPPORTED;
+                IoSkipCurrentIrpStackLocation(Irp);
+                st = IoCallDriver(ext->LowerDevice, Irp);
+            } else {
+                st = CompleteIrp(Irp, STATUS_NOT_SUPPORTED, 0);
+            }
         }
     } else {
         st = CompleteIrp(Irp, STATUS_DEVICE_NOT_READY, 0);
@@ -659,8 +720,9 @@ static NTSTATUS NTAPI DispatchPnp(PDEVICE_OBJECT Device, PIRP Irp)
         return st;
 
     case IRP_MN_REMOVE_DEVICE:
-        StopBattery(ext);
+        KeSetEvent(&ext->StopEvent, IO_NO_INCREMENT, FALSE);
         IoReleaseRemoveLockAndWaitEx(&ext->RemoveLock, Irp, sizeof(IO_REMOVE_LOCK));
+        StopBattery(ext);
         Irp->IoStatus.Status = STATUS_SUCCESS;
         IoSkipCurrentIrpStackLocation(Irp);
         st = IoCallDriver(ext->LowerDevice, Irp);

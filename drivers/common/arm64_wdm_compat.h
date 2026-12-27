@@ -119,9 +119,12 @@ typedef ULONG                 MEMORY_CACHING_TYPE;
 
 /* Device / IOCTL encoding */
 #define FILE_DEVICE_KEYBOARD 0x0000000BUL
+#define METHOD_BUFFERED      0U
 #define METHOD_OUT_DIRECT    2U
 #define METHOD_NEITHER       3U
 #define FILE_ANY_ACCESS      0U
+#define FILE_READ_ACCESS     0x0001U
+#define FILE_WRITE_ACCESS    0x0002U
 #define CTL_CODE(DeviceType, Function, Method, Access) \
     (((DeviceType) << 16) | ((Access) << 14) | ((Function) << 2) | (Method))
 
@@ -327,7 +330,14 @@ typedef struct _IO_STACK_LOCATION {
 typedef struct _IRP {
     UCHAR           _Pad00[0x08];
     PMDL            MdlAddress;       /* 0x08..0x0F */
-    UCHAR           _Pad10[0x20];
+    ULONG           Flags;            /* 0x10..0x13 */
+    ULONG           _Pad14;           /* 0x14..0x17 */
+    union {
+        struct _IRP *MasterIrp;
+        LONG         IrpCount;
+        PVOID        SystemBuffer;
+    } AssociatedIrp;                  /* 0x18..0x1F */
+    LIST_ENTRY      ThreadListEntry;  /* 0x20..0x2F */
     IO_STATUS_BLOCK IoStatus;         /* 0x30..0x3F */
     CCHAR           RequestorMode;    /* 0x40 */
     BOOLEAN         PendingReturned;  /* 0x41 */
@@ -412,6 +422,7 @@ _Static_assert(offsetof(IO_STACK_LOCATION, Parameters.DeviceIoControl.Type3Input
 _Static_assert(offsetof(IO_STACK_LOCATION, DeviceObject) == 0x28, "IO_STACK_LOCATION.DeviceObject offset");
 _Static_assert(offsetof(IO_STACK_LOCATION, CompletionRoutine) == 0x38, "IO_STACK_LOCATION.CompletionRoutine offset");
 _Static_assert(offsetof(IRP, MdlAddress) == 0x08, "IRP.MdlAddress offset");
+_Static_assert(offsetof(IRP, AssociatedIrp.SystemBuffer) == 0x18, "IRP.AssociatedIrp.SystemBuffer offset");
 _Static_assert(offsetof(IRP, IoStatus) == 0x30, "IRP.IoStatus offset");
 _Static_assert(offsetof(IRP, PendingReturned) == 0x41, "IRP.PendingReturned offset");
 _Static_assert(offsetof(IRP, StackCount) == 0x42, "IRP.StackCount offset");
@@ -601,7 +612,11 @@ NTSTATUS NTAPI IoCreateDevice(
     IN ULONG DeviceCharacteristics,
     IN BOOLEAN Exclusive,
     OUT PDEVICE_OBJECT *DeviceObject);
+NTSTATUS NTAPI IoCreateSymbolicLink(
+    IN PUNICODE_STRING SymbolicLinkName,
+    IN PUNICODE_STRING DeviceName);
 VOID     NTAPI IoDeleteDevice(IN PDEVICE_OBJECT DeviceObject);
+NTSTATUS NTAPI IoDeleteSymbolicLink(IN PUNICODE_STRING SymbolicLinkName);
 VOID     NTAPI IoDetachDevice(IN OUT PDEVICE_OBJECT TargetDevice);
 VOID     NTAPI IoInitializeRemoveLockEx(OUT PIO_REMOVE_LOCK Lock, IN ULONG AllocateTag, IN ULONG MaxLockedMinutes, IN ULONG HighWatermark, IN ULONG RemlockSize);
 NTSTATUS NTAPI IoRegisterLastChanceShutdownNotification(IN PDEVICE_OBJECT DeviceObject);
@@ -633,6 +648,7 @@ VOID     NTAPI KeInitializeSpinLock(OUT PKSPIN_LOCK SpinLock);
 ULONGLONG NTAPI KeQueryUnbiasedInterruptTime(VOID);
 LONG     NTAPI KeReleaseMutex(IN OUT PKMUTEX Mutex, IN BOOLEAN Wait);
 VOID     NTAPI KeReleaseSpinLock(IN OUT PKSPIN_LOCK SpinLock, IN KIRQL NewIrql);
+VOID     NTAPI RtlInitUnicodeString(OUT PUNICODE_STRING DestinationString, IN PCWSTR SourceString OPTIONAL);
 LONG     NTAPI KeSetEvent(IN OUT PKEVENT Event, IN LONG Increment, IN BOOLEAN Wait);
 VOID     NTAPI KeStallExecutionProcessor(IN ULONG MicroSeconds);
 NTSTATUS NTAPI KeWaitForSingleObject(

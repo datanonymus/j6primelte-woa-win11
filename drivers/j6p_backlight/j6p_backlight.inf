@@ -1,0 +1,54 @@
+; SPDX-License-Identifier: BSD-2-Clause-Patent
+; Samsung Galaxy J6+ (SM-J610F / j6primelte) LCD Backlight Driver (TI LM3632A) for Windows 11 ARM64
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ManufacturerName%
+DriverVer   = 12/25/2026,1.0.0.0
+CatalogFile = j6p_backlight.cat
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+j6p_backlight.sys = 1,,
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTarm64
+
+[Standard.NTarm64]
+%DeviceDesc% = J6pBacklight_Inst, ACPI\J6PL0001
+%DeviceDesc% = J6pBacklight_Inst, ACPI\VEN_J6PL&DEV_0001
+
+[J6pBacklight_Inst.NT]
+CopyFiles = J6pBacklight_CopyFiles
+
+[J6pBacklight_CopyFiles]
+j6p_backlight.sys
+
+[J6pBacklight_Inst.NT.HW]
+AddReg = J6pBacklight_HW_AddReg
+
+[J6pBacklight_HW_AddReg]
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)"
+
+[J6pBacklight_Inst.NT.Services]
+AddService = j6p_backlight, 0x00000002, J6pBacklight_Service_Inst
+
+[J6pBacklight_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\j6p_backlight.sys
+
+[Strings]
+ManufacturerName = "datanonymus"
+DiskName         = "Samsung Galaxy J6+ Backlight"
+DeviceDesc       = "Samsung Galaxy J6+ Backlight (LM3632A)"
+ServiceDesc      = "Samsung Galaxy J6+ Backlight Control Driver"

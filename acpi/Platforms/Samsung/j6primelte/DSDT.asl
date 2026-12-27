@@ -114,16 +114,23 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, ) { 166 }
             })
 
-            OperationRegion (UREG, SystemMemory, 0x078DB090, 0x11C)
-            Field (UREG, DWordAcc, NoLock, Preserve)
+            OperationRegion (USBH, SystemMemory, 0x078DB000, 0x400)
+            Field (USBH, DWordAcc, NoLock, Preserve)
             {
+                Offset (0x90),
                 ABST, 32,
-                Offset (0x08),
+                Offset (0x98),
                 AHMD, 32,
-                Offset (0xF4),
+                Offset (0x9C),
+                GCFG, 32,
+                Offset (0xA0),
+                GCF2, 32,
+                Offset (0x184),
                 PRTS, 32,
-                Offset (0x118),
-                MODE, 32
+                Offset (0x1A8),
+                MODE, 32,
+                Offset (0x380),
+                APFC, 32
             }
 
             Method (_DSM, 4, Serialized)
@@ -140,6 +147,9 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
                     {
                         ABST = Zero
                         AHMD = 8
+                        GCFG = (GCFG & 0xFFFFFFEF)
+                        GCF2 = (GCF2 & 0xFFF7FFFF)
+                        APFC = (APFC & 0xFFFFFFFE)
                         PRTS = ((PRTS & 0x3FFFFFFF) | 0x80000000)
                         MODE = 0x13
                         Return (Zero)
@@ -160,6 +170,19 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
         Device (BAT0)
         {
             Name (_HID, "J6PB0001")
+            Name (_UID, 0)
+
+            Method (_STA, 0, NotSerialized) { Return (0x0F) }
+        }
+
+        //
+        // Samsung Galaxy J6+ LCD Backlight (TI LM3632A @ 0x11, i2c@22: GPIO 20/21)
+        // Intentionally omits _CRS to avoid resource conflict with TCS0 TLMM window;
+        // j6p_backlight.sys maps only the 2 individual 4 KB TLMM GPIO pages.
+        //
+        Device (BL00)
+        {
+            Name (_HID, "J6PL0001")
             Name (_UID, 0)
 
             Method (_STA, 0, NotSerialized) { Return (0x0F) }

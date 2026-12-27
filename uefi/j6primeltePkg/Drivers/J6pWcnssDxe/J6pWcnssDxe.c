@@ -207,6 +207,11 @@
 #define J6P_GCC_USB_HS_AHB_CBCR         (J6P_GCC_BASE + 0x41008U)
 #define J6P_GCC_USB_HS_SYSTEM_CMD_RCGR  (J6P_GCC_BASE + 0x41010U)
 #define J6P_GCC_USB_HS_SYSTEM_CFG_RCGR  (J6P_GCC_BASE + 0x41014U)
+#define J6P_GCC_USB2A_PHY_SLEEP_CBCR    (J6P_GCC_BASE + 0x4102CU)
+#define J6P_GCC_USB_HS_PHY_CFG_AHB_CBCR (J6P_GCC_BASE + 0x41030U)
+#define J6P_GCC_USB2_HS_PHY_ONLY_BCR    (J6P_GCC_BASE + 0x41034U)
+#define J6P_GCC_QUSB2_PHY_BCR           (J6P_GCC_BASE + 0x4103CU)
+#define J6P_USB_PHY_CSR_COMMON0         0x0006C078U // SIDDQ = BIT2
 
 #define J6P_USB_BASE                    0x078DB000U
 #define J6P_S2MU005_SDA_GPIO            18U
@@ -2895,12 +2900,10 @@ GpioI2cReadReg (
   OUT UINT8 *Val
   )
 {
-  UINT32  SaveSda = MmioRead32 (J6P_TLMM_GPIO_CFG (Sda));
-  UINT32  SaveScl = MmioRead32 (J6P_TLMM_GPIO_CFG (Scl));
   BOOLEAN Ok;
 
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), (SaveSda & ~0x3FFU) | 0x3U);
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), (SaveScl & ~0x3FFU) | 0x3U);
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), (MmioRead32 (J6P_TLMM_GPIO_CFG (Sda)) & ~0x3FFU) | 0x3U);
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), (MmioRead32 (J6P_TLMM_GPIO_CFG (Scl)) & ~0x3FFU) | 0x3U);
   GpioI2cStart (Sda, Scl);
   Ok  = GpioI2cWriteByte (Sda, Scl, (UINT8)(Addr7 << 1));
   Ok &= GpioI2cWriteByte (Sda, Scl, Reg);
@@ -2912,9 +2915,6 @@ GpioI2cReadReg (
     }
   }
   GpioI2cStop (Sda, Scl);
-
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), SaveSda);
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), SaveScl);
   return Ok;
 }
 
@@ -2928,13 +2928,11 @@ GpioI2cReadReg16Le (
   OUT UINT16 *OutVal
   )
 {
-  UINT32  SaveSda = MmioRead32 (J6P_TLMM_GPIO_CFG (Sda));
-  UINT32  SaveScl = MmioRead32 (J6P_TLMM_GPIO_CFG (Scl));
   UINT8   Lo = 0, Hi = 0;
   BOOLEAN Ok;
 
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), (SaveSda & ~0x3FFU) | 0x3U);
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), (SaveScl & ~0x3FFU) | 0x3U);
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), (MmioRead32 (J6P_TLMM_GPIO_CFG (Sda)) & ~0x3FFU) | 0x3U);
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), (MmioRead32 (J6P_TLMM_GPIO_CFG (Scl)) & ~0x3FFU) | 0x3U);
   GpioI2cStart (Sda, Scl);
   Ok  = GpioI2cWriteByte (Sda, Scl, (UINT8)(Addr7 << 1));
   Ok &= GpioI2cWriteByte (Sda, Scl, Reg);
@@ -2947,9 +2945,6 @@ GpioI2cReadReg16Le (
     }
   }
   GpioI2cStop (Sda, Scl);
-
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), SaveSda);
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), SaveScl);
   *OutVal = (UINT16)((UINT16)Lo | ((UINT16)Hi << 8));
   return Ok;
 }
@@ -3005,20 +3000,15 @@ GpioI2cWriteReg (
   IN UINT8  Val
   )
 {
-  UINT32  SaveSda = MmioRead32 (J6P_TLMM_GPIO_CFG (Sda));
-  UINT32  SaveScl = MmioRead32 (J6P_TLMM_GPIO_CFG (Scl));
   BOOLEAN Ok;
 
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), (SaveSda & ~0x3FFU) | 0x3U);
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), (SaveScl & ~0x3FFU) | 0x3U);
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), (MmioRead32 (J6P_TLMM_GPIO_CFG (Sda)) & ~0x3FFU) | 0x3U);
+  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), (MmioRead32 (J6P_TLMM_GPIO_CFG (Scl)) & ~0x3FFU) | 0x3U);
   GpioI2cStart (Sda, Scl);
   Ok  = GpioI2cWriteByte (Sda, Scl, (UINT8)(Addr7 << 1));
   Ok &= GpioI2cWriteByte (Sda, Scl, Reg);
   Ok &= GpioI2cWriteByte (Sda, Scl, Val);
   GpioI2cStop (Sda, Scl);
-
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Sda), SaveSda);
-  MmioWrite32 (J6P_TLMM_GPIO_CFG (Scl), SaveScl);
   return Ok;
 }
 
@@ -3094,6 +3084,46 @@ UsbUlpiRead (
 }
 
 STATIC
+BOOLEAN
+UsbWaitClkOn (
+  IN UINTN CbcrReg
+  )
+{
+  MmioOr32 (CbcrReg, BIT0);
+  for (UINTN T = 0; T < 10000U; T++) {
+    if ((MmioRead32 (CbcrReg) & BIT31) == 0U) {
+      return TRUE;
+    }
+    MicroSecondDelay (1);
+  }
+  return FALSE;
+}
+
+STATIC
+VOID
+UsbFemtoPorPulse (
+  IN  BOOLEAN CsrOk,
+  OUT UINT8  *PreVal,
+  OUT UINT8  *PostVal
+  )
+{
+  MmioOr32 (J6P_GCC_USB2_HS_PHY_ONLY_BCR, BIT0);
+  if (CsrOk) {
+    UINT8 V = MmioRead8 (J6P_USB_PHY_CSR_COMMON0);
+    if (PreVal != NULL) {
+      *PreVal = V;
+    }
+    MmioWrite8 (J6P_USB_PHY_CSR_COMMON0, (UINT8)(V & ~BIT2));
+  }
+  MicroSecondDelay (20);
+  MmioAnd32 (J6P_GCC_USB2_HS_PHY_ONLY_BCR, ~BIT0);
+  MicroSecondDelay (100);
+  if (CsrOk && (PostVal != NULL)) {
+    *PostVal = MmioRead8 (J6P_USB_PHY_CSR_COMMON0);
+  }
+}
+
+STATIC
 VOID
 J6pInitUsbHostDiagForWindows (VOID)
 {
@@ -3101,12 +3131,28 @@ J6pInitUsbHostDiagForWindows (VOID)
     0x73U, 0x49U, 0x4AU, 0x4BU, 0x4CU, 0xB2U,
     0xB5U, 0xB7U, 0x08U, 0x09U, 0x0EU, 0x1DU
   };
+  STATIC CONST UINT8 kDiagRegs[6] = {
+    0x00U, 0x0BU, 0x1AU, 0x1BU, 0x20U, 0x88U
+  };
   UINT8   Vals[12];
+  UINT8   Dvals[6];
+  UINT8   ChgVals[10];
+  UINT8   ExtVals[7];
+  STATIC CONST UINT8 kExtRegs[7] = {
+    0x04U, 0x05U, 0x19U, 0x59U, 0x7CU, 0xA1U, 0xB8U
+  };
   UINT32  AckMask = 0U;
-  UINT8   L2En = 0, L2St = 0, L7En = 0, L7St = 0, L13En = 0, L13St = 0;
-  BOOLEAN RcgOk = FALSE, AhbOk = FALSE, SysOk = FALSE, RstOk = FALSE;
+  STATIC CONST UINT16 kUsbLdoPpid[3] = {
+    J6P_PM8917_L2_PPID, J6P_PM8917_L7_PPID, J6P_PM8917_L13_PPID
+  };
+  STATIC CONST UINT8 kUsbLdoRegs[4] = { 0x46U, 0x08U, 0x40U, 0x41U };
+  UINT8   LdoInfo[3][4];
+  BOOLEAN AhbOk = FALSE, SysOk = FALSE, SlpOk = FALSE, CsrOk = FALSE, RstOk = FALSE;
+  BOOLEAN OtgEnabled = FALSE;
   UINT32  UlpiWr = 0U;
-  UINT8   V0 = 0, V1 = 0, P0 = 0, P1 = 0, R04 = 0;
+  UINT8   Csr78Pre = 0, Csr78Post = 0;
+  UINT8   U80[4] = { 0, 0, 0, 0 };
+  UINT8   R88 = 0, R96 = 0, R04 = 0, R0A = 0;
   UINT64  RawEl = 0;
   UINTN   I;
 
@@ -3120,6 +3166,16 @@ J6pInitUsbHostDiagForWindows (VOID)
   DEBUG ((EFI_D_WARN, "[CPU] CurrentEL=EL%u (raw=0x%x)\n",
     (UINT32)((RawEl >> 2) & 3U), (UINT32)RawEl));
 
+  // Forensic read of untouched aboot TLMM state for GPIO 18 (SDA) / GPIO 19 (SCL)
+  DEBUG ((
+    EFI_D_WARN,
+    "[S2MU005-GPIO] g18=%08x/%08x g19=%08x/%08x\n",
+    MmioRead32 (J6P_TLMM_GPIO_CFG (J6P_S2MU005_SDA_GPIO)),
+    MmioRead32 (J6P_TLMM_GPIO_IN_OUT (J6P_S2MU005_SDA_GPIO)),
+    MmioRead32 (J6P_TLMM_GPIO_CFG (J6P_S2MU005_SCL_GPIO)),
+    MmioRead32 (J6P_TLMM_GPIO_IN_OUT (J6P_S2MU005_SCL_GPIO))
+    ));
+
   // Part A: Initial read-only dump of S2MU005 (0x3D on GPIO 18/19)
   ZeroMem (Vals, sizeof (Vals));
   for (I = 0; I < 12U; I++) {
@@ -3127,27 +3183,66 @@ J6pInitUsbHostDiagForWindows (VOID)
       AckMask |= (1U << I);
     }
   }
+  ZeroMem (Dvals, sizeof (Dvals));
+  for (I = 0; I < 6U; I++) {
+    GpioI2cReadReg (J6P_S2MU005_SDA_GPIO, J6P_S2MU005_SCL_GPIO, J6P_S2MU005_ADDR7, kDiagRegs[I], &Dvals[I]);
+  }
+  ZeroMem (ChgVals, sizeof (ChgVals));
+  for (I = 0; I < 10U; I++) {
+    GpioI2cReadReg (J6P_S2MU005_SDA_GPIO, J6P_S2MU005_SCL_GPIO, J6P_S2MU005_ADDR7, (UINT8)(0x0FU + I), &ChgVals[I]);
+  }
+  ZeroMem (ExtVals, sizeof (ExtVals));
+  for (I = 0; I < 7U; I++) {
+    GpioI2cReadReg (J6P_S2MU005_SDA_GPIO, J6P_S2MU005_SCL_GPIO, J6P_S2MU005_ADDR7, kExtRegs[I], &ExtVals[I]);
+  }
   DEBUG ((EFI_D_WARN, "[S2MU005] ack=%03x id=%02x adc=%02x dev=%02x/%02x/%02x\n",
     AckMask, Vals[0], Vals[1], Vals[2], Vals[3], Vals[4]));
   DEBUG ((EFI_D_WARN, "[S2MU005] c1=%02x sw=%02x c2=%02x cs=%02x/%02x c0=%02x c15=%02x\n",
     Vals[5], Vals[6], Vals[7], Vals[8], Vals[9], Vals[10], Vals[11]));
+  DEBUG ((EFI_D_WARN, "[S2MU005-DIAG] int1=%02x st3=%02x c12=%02x c13=%02x c18=%02x r88=%02x\n",
+    Dvals[0], Dvals[1], Dvals[2], Dvals[3], Dvals[4], Dvals[5]));
+  DEBUG ((EFI_D_WARN, "[S2MU005-CHG] r0F=%02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
+    ChgVals[0], ChgVals[1], ChgVals[2], ChgVals[3], ChgVals[4],
+    ChgVals[5], ChgVals[6], ChgVals[7], ChgVals[8], ChgVals[9]));
+  DEBUG ((EFI_D_WARN, "[S2MU005-EXT] mint=%02x/%02x c11=%02x r59=%02x r7c=%02x ra1=%02x c3=%02x\n",
+    ExtVals[0], ExtVals[1], ExtVals[2], ExtVals[3], ExtVals[4], ExtVals[5], ExtVals[6]));
 
-  // Conditional OTG enable (s2mu005.h + s2m-charger.c):
+  // Conditional OTG enable matching Samsung J6+ kernel s2mu005_charger.c:176-226 & :743
   // ONLY when ADC[4:0] == 0x00 (ID-GND) AND CHGR_STATUS0 VBUS|CHG (0x90) == 0.
   if (((AckMask & ((1U << 1) | (1U << 8))) == ((1U << 1) | (1U << 8))) &&
       ((Vals[1] & 0x1FU) == 0x00U) &&
       ((Vals[8] & 0x90U) == 0x00U))
   {
     UINT32 WrMask = 0U;
-    UINT8  Rc0 = 0, Rc15 = 0, Rcs0 = 0, Rcs1 = 0, Rsw = 0, Rc1 = 0;
+    UINT8  Rc0 = 0, Rc15 = 0, Rcs0 = 0, Rcs1 = 0, Rsw = 0, Rc1 = 0, Rc4 = 0, Rc12 = 0, R88 = 0;
+    UINT8  RInt1 = 0, RMint1 = 0, RMint2 = 0, RC11 = 0, R59 = 0, R7c = 0, Ra1 = 0, Rc3 = 0;
 
-    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0xB5U, 0xFCU, 0x24U)) { WrMask |= BIT0; } // DM/DP -> USB (0x09<<2)
-    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0xB2U, 0x14U, 0x10U)) { WrMask |= BIT1; } // OPEN=1, MAN_SW=0
-    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x0EU, 0x07U, 0x04U)) { WrMask |= BIT2; } // OP_MODE=OTG (BIT2)
-    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x19U, 0x60U, 0x60U)) { WrMask |= BIT3; } // OSC_BOOST=2MHz
-    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x12U, 0x1CU, 0x18U)) { WrMask |= BIT4; } // OCP_OFF=1, OCP=900mA(0x2)
-    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x13U, 0x1FU, 0x16U)) { WrMask |= BIT5; } // VMID_BOOST=5.1V
-    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x1DU, 0x0CU, 0x0CU)) { WrMask |= BIT6; } // OTG_EN=ON (0x3<<2)
+    OtgEnabled = TRUE;
+    // 0. Verified stock J6+ baseline init before entering OTG mode (s2mu005_chg_init / muic / otg_control)
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x60U, 0x80U, 0x80U)) { WrMask |= BIT12; } // SELFDIS_CFG3
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x29U, 0x80U, 0x00U)) { WrMask |= BIT13; } // disable FC_CHG/PRE_CHG timers
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0xB8U, 0x04U, 0x00U)) { WrMask |= BIT14; } // set_adc_mode_oneshot(false)
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x01U, 0x20U, 0x00U)) { WrMask |= BIT15; } // unmask VMID_M
+    // 1. Disable WDT (0x1A[1:0] = 0x01)
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x1AU, 0x03U, 0x01U)) { WrMask |= BIT0; }
+    // 2. MUIC DM/DP -> USB
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0xB5U, 0xFCU, 0x24U)) { WrMask |= BIT1; }
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0xB2U, 0x14U, 0x10U)) { WrMask |= BIT2; }
+    // 3. Safe transition: T_EN_OTG=0 (0x1D[3:2]=0) & disable SCP (0x12 BIT5=1)
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x1DU, 0x0CU, 0x00U)) { WrMask |= BIT3; }
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x12U, 0x20U, 0x20U)) { WrMask |= BIT4; }
+    // 4. OP_MODE=OTG (0x0E[2:0]=4) & OCP debounce 1ms (0x88[3:2]=0xC)
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x0EU, 0x07U, 0x04U)) { WrMask |= BIT5; }
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x88U, 0x0CU, 0x0CU)) { WrMask |= BIT6; }
+    // 5. Wait 5ms
+    MicroSecondDelay (5000);
+    // 6. T_EN_OTG=1<<2 (0x1D[3:2]=0x04) & re-enable SCP (0x12 BIT5=0)
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x1DU, 0x0CU, 0x04U)) { WrMask |= BIT7; }
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x12U, 0x20U, 0x00U)) { WrMask |= BIT8; }
+    // 7. Boost 1MHz (0x19[6:5]=0x40), OCP 1.5A + OCP_SW_OFF=1 (0x12[4:2]=0x1C), VMID 5.1V (0x13[4:0]=0x16)
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x19U, 0x60U, 0x40U)) { WrMask |= BIT9; }
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x12U, 0x1CU, 0x1CU)) { WrMask |= BIT10; }
+    if (GpioI2cModifyReg (18U, 19U, 0x3DU, 0x13U, 0x1FU, 0x16U)) { WrMask |= BIT11; }
 
     MicroSecondDelay (10000);
     GpioI2cReadReg (18U, 19U, 0x3DU, 0x0EU, &Rc0);
@@ -3156,8 +3251,21 @@ J6pInitUsbHostDiagForWindows (VOID)
     GpioI2cReadReg (18U, 19U, 0x3DU, 0x09U, &Rcs1);
     GpioI2cReadReg (18U, 19U, 0x3DU, 0xB5U, &Rsw);
     GpioI2cReadReg (18U, 19U, 0x3DU, 0xB2U, &Rc1);
-    DEBUG ((EFI_D_WARN, "[S2MU005] otg_en=1 wr=%02x c0=%02x c15=%02x cs=%02x/%02x sw=%02x c1=%02x\n",
-      WrMask, Rc0, Rc15, Rcs0, Rcs1, Rsw, Rc1));
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x12U, &Rc4);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x1AU, &Rc12);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x88U, &R88);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x00U, &RInt1);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x04U, &RMint1);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x05U, &RMint2);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x19U, &RC11);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x59U, &R59);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x7CU, &R7c);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0xA1U, &Ra1);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0xB8U, &Rc3);
+    DEBUG ((EFI_D_WARN, "[S2MU005] otg_en=1 wr=%04x c0=%02x c15=%02x cs=%02x/%02x sw=%02x c1=%02x c4=%02x c12=%02x r88=%02x\n",
+      WrMask, Rc0, Rc15, Rcs0, Rcs1, Rsw, Rc1, Rc4, Rc12, R88));
+    DEBUG ((EFI_D_WARN, "[S2MU005-10MS] int1=%02x mint=%02x/%02x c11=%02x r59=%02x r7c=%02x ra1=%02x c3=%02x\n",
+      RInt1, RMint1, RMint2, RC11, R59, R7c, Ra1, Rc3));
   } else {
     DEBUG ((EFI_D_WARN, "[S2MU005] otg_en=0 (adc=%02x cs=%02x/%02x)\n",
       Vals[1], Vals[8], Vals[9]));
@@ -3173,52 +3281,64 @@ J6pInitUsbHostDiagForWindows (VOID)
     VoteRpmLdo (13U, 3075000U, 30U);
     MicroSecondDelay (5000);
   }
-  Sdcc2SpmiObsRead (J6P_PM8917_L2_PPID,  0x46U, &L2En,  NULL);
-  Sdcc2SpmiObsRead (J6P_PM8917_L2_PPID,  0x08U, &L2St,  NULL);
-  Sdcc2SpmiObsRead (J6P_PM8917_L7_PPID,  0x46U, &L7En,  NULL);
-  Sdcc2SpmiObsRead (J6P_PM8917_L7_PPID,  0x08U, &L7St,  NULL);
-  Sdcc2SpmiObsRead (J6P_PM8917_L13_PPID, 0x46U, &L13En, NULL);
-  Sdcc2SpmiObsRead (J6P_PM8917_L13_PPID, 0x08U, &L13St, NULL);
-  DEBUG ((EFI_D_WARN, "[USB0] PM L2=%02x/%02x L7=%02x/%02x L13=%02x/%02x\n",
-    L2En, L2St, L7En, L7St, L13En, L13St));
+  for (I = 0U; I < 3U; I++) {
+    UINTN J;
+    for (J = 0U; J < 4U; J++) {
+      LdoInfo[I][J] = 0U;
+      Sdcc2SpmiObsRead (kUsbLdoPpid[I], kUsbLdoRegs[J], &LdoInfo[I][J], NULL);
+    }
+  }
+  DEBUG ((EFI_D_WARN, "[USB0] PM L2=%02x/%02x(%02x/%02x) L7=%02x/%02x(%02x/%02x) L13=%02x/%02x(%02x/%02x)\n",
+    LdoInfo[0][0], LdoInfo[0][1], LdoInfo[0][2], LdoInfo[0][3],
+    LdoInfo[1][0], LdoInfo[1][1], LdoInfo[1][2], LdoInfo[1][3],
+    LdoInfo[2][0], LdoInfo[2][1], LdoInfo[2][2], LdoInfo[2][3]));
 
-  // GPLL0 / 10 = 80 MHz (gcc-msm8916.c ftbl_gcc_usb_hs_system_clk)
-  MmioWrite32 (J6P_GCC_USB_HS_SYSTEM_CFG_RCGR, 0x00000113U);
-  MmioOr32 (J6P_GCC_USB_HS_SYSTEM_CMD_RCGR, BIT0);
-  for (I = 0; I < 10000U; I++) {
-    if ((MmioRead32 (J6P_GCC_USB_HS_SYSTEM_CMD_RCGR) & BIT0) == 0U) {
-      RcgOk = TRUE;
-      break;
-    }
-    MicroSecondDelay (1);
+  // Clean BCR block reset & clock init (j6p_phy-msm-usb.c:500-634, no live RCGR switch)
+  if ((MmioRead32 (J6P_GCC_USB_HS_AHB_CBCR) & BIT31) == 0U) {
+    MmioAnd32 (J6P_USB_BASE + 0x098U, ~(UINT32)BIT31);
   }
-  MmioOr32 (J6P_GCC_USB_HS_AHB_CBCR, BIT0);
-  for (I = 0; I < 10000U; I++) {
-    if ((MmioRead32 (J6P_GCC_USB_HS_AHB_CBCR) & BIT31) == 0U) {
-      AhbOk = TRUE;
-      break;
+  MmioAnd32 (J6P_GCC_USB_HS_AHB_CBCR,         ~BIT0);
+  MmioAnd32 (J6P_GCC_USB_HS_SYSTEM_CBCR,      ~BIT0);
+  MmioAnd32 (J6P_GCC_USB2A_PHY_SLEEP_CBCR,    ~BIT0);
+  MmioAnd32 (J6P_GCC_USB_HS_PHY_CFG_AHB_CBCR, ~BIT0);
+
+  MmioOr32  (J6P_GCC_USB_HS_BCR,    BIT0);
+  MmioOr32  (J6P_GCC_QUSB2_PHY_BCR, BIT0);
+  MicroSecondDelay (1000);
+  MmioAnd32 (J6P_GCC_QUSB2_PHY_BCR, ~BIT0);
+  MicroSecondDelay (100);
+  CsrOk = UsbWaitClkOn (J6P_GCC_USB_HS_PHY_CFG_AHB_CBCR);
+  SlpOk = UsbWaitClkOn (J6P_GCC_USB2A_PHY_SLEEP_CBCR);
+
+  MicroSecondDelay (1000);
+  MmioAnd32 (J6P_GCC_USB_HS_BCR, ~BIT0);
+  MicroSecondDelay (10);
+
+  // J6+ nominal 133.33 MHz (GPLL0 / 6 -> 0x10B), switched only while SYSTEM_CBCR is gated OFF
+  if ((MmioRead32 (J6P_GCC_USB_HS_SYSTEM_CFG_RCGR) & 0x71FU) != 0x0000010BU) {
+    MmioWrite32 (J6P_GCC_USB_HS_SYSTEM_CFG_RCGR, 0x0000010BU);
+    MmioOr32 (J6P_GCC_USB_HS_SYSTEM_CMD_RCGR, BIT0);
+    for (I = 0; I < 10000U; I++) {
+      if ((MmioRead32 (J6P_GCC_USB_HS_SYSTEM_CMD_RCGR) & BIT0) == 0U) {
+        break;
+      }
+      MicroSecondDelay (1);
     }
-    MicroSecondDelay (1);
   }
-  MmioOr32 (J6P_GCC_USB_HS_SYSTEM_CBCR, BIT0);
-  for (I = 0; I < 10000U; I++) {
-    if ((MmioRead32 (J6P_GCC_USB_HS_SYSTEM_CBCR) & BIT31) == 0U) {
-      SysOk = TRUE;
-      break;
-    }
-    MicroSecondDelay (1);
-  }
-  DEBUG ((EFI_D_WARN, "[USB0] GCC A=%u(%x) R=%u(%x) S=%u(%x)\n",
-    AhbOk ? 1U : 0U, MmioRead32 (J6P_GCC_USB_HS_AHB_CBCR),
-    RcgOk ? 1U : 0U, MmioRead32 (J6P_GCC_USB_HS_SYSTEM_CFG_RCGR),
-    SysOk ? 1U : 0U, MmioRead32 (J6P_GCC_USB_HS_SYSTEM_CBCR)));
+  SysOk = UsbWaitClkOn (J6P_GCC_USB_HS_SYSTEM_CBCR);
+  AhbOk = UsbWaitClkOn (J6P_GCC_USB_HS_AHB_CBCR);
 
   if (!AhbOk || !SysOk) {
-    DEBUG ((EFI_D_WARN, "[USB0] clk gated, skip MMIO\n"));
+    DEBUG ((EFI_D_WARN, "[USB0] clk gated a=%u s=%u slp=%u csr=%u\n",
+      AhbOk ? 1U : 0U, SysOk ? 1U : 0U, SlpOk ? 1U : 0U, CsrOk ? 1U : 0U));
     return;
   }
 
-  // Part C: ChipIdea EHCI (0x078DB000) & ULPI PHY init (NO 0x0006C000 touch)
+  // Part C: ChipIdea EHCI link reset + dual SNPS Femto PHY POR + ULPI runtime
+  MmioWrite32 (
+    J6P_USB_BASE + 0x184U,
+    (MmioRead32 (J6P_USB_BASE + 0x184U) & 0x3FFFFFFFU) | 0x80000000U
+    );
   MmioOr32 (J6P_USB_BASE + 0x140U, 2U);
   for (I = 0; I < 10000U; I++) {
     if ((MmioRead32 (J6P_USB_BASE + 0x140U) & 2U) == 0U) {
@@ -3227,29 +3347,88 @@ J6pInitUsbHostDiagForWindows (VOID)
     }
     MicroSecondDelay (10);
   }
+  MmioWrite32 (
+    J6P_USB_BASE + 0x184U,
+    (MmioRead32 (J6P_USB_BASE + 0x184U) & 0x3FFFFFFFU) | 0x80000000U
+    );
   MmioWrite32 (J6P_USB_BASE + 0x090U, 0U);
   MmioWrite32 (J6P_USB_BASE + 0x098U, 8U);
+  MmioAnd32   (J6P_USB_BASE + 0x09CU, ~(UINT32)BIT4);
+  MmioAnd32   (J6P_USB_BASE + 0x0A0U, ~(UINT32)BIT19);
+  MmioAnd32   (J6P_USB_BASE + 0x380U, ~(UINT32)BIT0);
+  MicroSecondDelay (20000);
+
+  // POR #1 (only touches 0x0006C078 when PHY_CFG_AHB_CBCR is ON)
+  UsbFemtoPorPulse (CsrOk, &Csr78Pre, NULL);
+
+  // J6+ DTS phy-init-seq: (val, reg) = (0x5D, 0x81), (0x2B, 0x82)
+  if (UsbUlpiWrite (0x81U, 0x5DU)) { UlpiWr |= BIT0; }
+  if (UsbUlpiWrite (0x82U, 0x2BU)) { UlpiWr |= BIT1; }
+
+  // POR #2 (latches 0x81/0x82 overrides into Femto PHY analog core)
+  UsbFemtoPorPulse (CsrOk, NULL, &Csr78Post);
+
+  // Post-POR2 ULPI runtime (NO manual 0x04 write; NEVER write 0x60 to 0x0A)
+  UsbUlpiRead (0x88U, &R88);
+  UsbUlpiWrite (0x88U, (UINT8)(R88 | 0x01U)); // OTG_COMP_DISABLE
+  UsbUlpiRead (0x96U, &R96);
+  UsbUlpiWrite (0x96U, (UINT8)(R96 & ~0x03U)); // clear aboot dp-manual-pullup
+
+  if (OtgEnabled) {
+    // Samsung J6+ msm_otg_host_phy_tune: host-mode HS PHY tuning (NO extra POR)
+    if (UsbUlpiWrite (0x81U, 0x33U)) { UlpiWr |= BIT3; }
+    if (UsbUlpiWrite (0x82U, 0x14U)) { UlpiWr |= BIT4; }
+  }
+
   MmioWrite32 (J6P_USB_BASE + 0x1A8U, 0x13U);
   MmioWrite32 (
     J6P_USB_BASE + 0x184U,
     (MmioRead32 (J6P_USB_BASE + 0x184U) & 0x3FFFFFFFU) | 0x80001000U
     );
+  MicroSecondDelay (2000);
 
-  // J6+ DTS phy-init-seq: (val, reg) = (0x5D, 0x81), (0x2B, 0x82) + host 0x04/0x0A
-  if (UsbUlpiWrite (0x81U, 0x5DU)) { UlpiWr |= BIT0; }
-  if (UsbUlpiWrite (0x82U, 0x2BU)) { UlpiWr |= BIT1; }
-  if (UsbUlpiWrite (0x04U, 0x45U)) { UlpiWr |= BIT2; }
-  if (UsbUlpiWrite (0x0AU, 0x66U)) { UlpiWr |= BIT3; }
-  UsbUlpiRead (0x00U, &V0);
-  UsbUlpiRead (0x01U, &V1);
-  UsbUlpiRead (0x02U, &P0);
-  UsbUlpiRead (0x03U, &P1);
+  UsbUlpiRead (0x0AU, &R0A);
+  if (OtgEnabled && ((R0A & 0x06U) != 0x06U)) {
+    if (UsbUlpiWrite (0x0AU, (UINT8)((R0A & ~0x60U) | 0x06U))) {
+      UlpiWr |= BIT2;
+    }
+    MicroSecondDelay (2000);
+    UsbUlpiRead (0x0AU, &R0A);
+  }
+
+  for (I = 0U; I < 4U; I++) {
+    UsbUlpiRead ((UINT8)(0x80U + I), &U80[I]);
+  }
+  UsbUlpiRead (0x88U, &R88);
+  UsbUlpiRead (0x96U, &R96);
   UsbUlpiRead (0x04U, &R04);
 
-  DEBUG ((EFI_D_WARN, "[USB0] rst=%u ulpiWr=%x vid=%02x%02x pid=%02x%02x r04=%02x mode=%x portsc=%x\n",
-    RstOk ? 1U : 0U, UlpiWr, V1, V0, P1, P0, R04,
+  DEBUG ((
+    EFI_D_WARN,
+    "[USB0] gcc a=%u s=%u slp=%u csr=%u r=%x rst=%u wr=%x csr78=%02x->%02x\n",
+    AhbOk ? 1U : 0U, SysOk ? 1U : 0U, SlpOk ? 1U : 0U, CsrOk ? 1U : 0U,
+    MmioRead32 (J6P_GCC_USB_HS_SYSTEM_CFG_RCGR), RstOk ? 1U : 0U, UlpiWr,
+    Csr78Pre, Csr78Post
+    ));
+  DEBUG ((
+    EFI_D_WARN,
+    "[USB0] u80=%02x/%02x/%02x/%02x r88=%02x r96=%02x r04=%02x r0a=%02x mode=%02x portsc=%08x\n",
+    U80[0], U80[1], U80[2], U80[3], R88, R96, R04, R0A,
     MmioRead32 (J6P_USB_BASE + 0x1A8U),
-    MmioRead32 (J6P_USB_BASE + 0x184U)));
+    MmioRead32 (J6P_USB_BASE + 0x184U)
+    ));
+
+  // Keep post-PartC charging check when !OtgEnabled
+  if (!OtgEnabled) {
+    UINT8 PSt0 = 0, PIin = 0, PFast = 0, PDev1 = 0, PC1 = 0;
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x08U, &PSt0);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x10U, &PIin);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x15U, &PFast);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0x4AU, &PDev1);
+    GpioI2cReadReg (18U, 19U, 0x3DU, 0xB2U, &PC1);
+    DEBUG ((EFI_D_WARN, "[S2MU005-POSTC] st0=%02x iin=%02x fast=%02x dev1=%02x c1=%02x\n",
+      PSt0, PIin, PFast, PDev1, PC1));
+  }
 
   // Phase 4A: 100% read-only diagnostics for S2MU005-FG (0x3B) & LM3632A (0x11)
   J6pDiagBatteryBacklightReadOnly ();
