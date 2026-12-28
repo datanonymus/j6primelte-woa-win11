@@ -27,7 +27,14 @@
 
 #define VOLUME_REPORT          1U
 #define POWER_REPORT           2U
-#define REPORT_SIZE            2U
+#define VOLUME_REPORT_SIZE     2U
+#define POWER_REPORT_SIZE      9U
+#define MAX_REPORT_SIZE        9U
+#define HID_KEY_F24            0x73U
+
+#define PWR_PULSE_IDLE         0U
+#define PWR_PULSE_SEND_DOWN    1U
+#define PWR_PULSE_SEND_UP      2U
 
 #define BTN_VOL_UP             0x01U
 #define BTN_VOL_DOWN           0x02U
@@ -55,11 +62,16 @@ static const UCHAR ReportDescriptor[] = {
     0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02,
     0x09, 0xE9, 0x09, 0xEA, 0x81, 0x02,
     0x95, 0x06, 0x81, 0x03, 0xC0,
-    /* System Control: Power Down (0x81) */
-    0x05, 0x01, 0x09, 0x80, 0xA1, 0x01, 0x85, POWER_REPORT,
-    0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01,
-    0x09, 0x81, 0x81, 0x02,
-    0x95, 0x07, 0x81, 0x03, 0xC0
+    /* Minimal Keyboard TLC (no LED Output report) for reliable Win11 S0 display wake:
+     * fires a one-shot F24 (0x73) tap (9-byte report: [ReportId=2, Mod, Res, Key0..Key5]). */
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, POWER_REPORT,
+    0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7,
+    0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+    0x95, 0x01, 0x75, 0x08, 0x81, 0x03,
+    0x95, 0x06, 0x75, 0x08,
+    0x15, 0x00, 0x25, 0x73,
+    0x05, 0x07, 0x19, 0x00, 0x29, 0x73, 0x81, 0x00,
+    0xC0
 };
 
 static const J6P_HID_DESCRIPTOR HidDescriptor = {
@@ -151,15 +163,22 @@ static UCHAR ReadPonRtSts(PJ6P_KEYS_EXT Ext)
     return 0;
 }
 
-static BOOLEAN ReportKey(PJ6P_KEYS_EXT Ext, UCHAR ReportId, UCHAR State)
+static BOOLEAN ReportKey(PJ6P_KEYS_EXT Ext, UCHAR ReportId, UCHAR Value)
 {
     PIRP irp = IoCsqRemoveNextIrp(&Ext->ReadQueue, NULL);
     if (!irp || !irp->UserBuffer)
         return FALSE;
     PUCHAR buf = (PUCHAR)irp->UserBuffer;
-    buf[0] = ReportId;
-    buf[1] = State;
-    CompleteIrp(irp, STATUS_SUCCESS, REPORT_SIZE);
+    if (ReportId == POWER_REPORT) {
+        RtlZeroMemory(buf, POWER_REPORT_SIZE);
+        buf[0] = POWER_REPORT;
+        buf[3] = Value;
+        CompleteIrp(irp, STATUS_SUCCESS, POWER_REPORT_SIZE);
+    } else {
+        buf[0] = ReportId;
+        buf[1] = Value;
+        CompleteIrp(irp, STATUS_SUCCESS, VOLUME_REPORT_SIZE);
+    }
     return TRUE;
 }
 
@@ -169,6 +188,7 @@ static VOID NTAPI PollKeys(PVOID Context)
     LARGE_INTEGER delay;
     delay.QuadPart = -100000LL; /* 10 ms */
     UCHAR prev = 0, stable = 0, reported = 0;
+    UCHAR pwrPulse = PWR_PULSE_IDLE;
     BOOLEAN armed = FALSE;
 
     while (KeWaitForSingleObject(&ext->StopEvent, Executive, KernelMode,
@@ -187,16 +207,34 @@ static VOID NTAPI PollKeys(PVOID Context)
             armed = (state == 0);
             continue;
         }
+        UCHAR oldStable = stable;
         if (state == prev)
             stable = state;
         prev = state;
+
+        UCHAR pressed = stable & ~oldStable;
+        if (pressed & BTN_POWER) {
+            /* Request display wake + user activity once per physical press,
+             * even if no HID read IRP is pending. Never repeat on hold. */
+            PoSetSystemState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED | ES_USER_PRESENT);
+            if (pwrPulse == PWR_PULSE_IDLE)
+                pwrPulse = PWR_PULSE_SEND_DOWN;
+        }
+
+        /* One-shot F24 pulse: deliver down (0x73) then release (0x00) on the
+         * next read regardless of how long Power is held. */
+        if (pwrPulse == PWR_PULSE_SEND_DOWN) {
+            if (ReportKey(ext, POWER_REPORT, HID_KEY_F24))
+                pwrPulse = PWR_PULSE_SEND_UP;
+        } else if (pwrPulse == PWR_PULSE_SEND_UP) {
+            if (ReportKey(ext, POWER_REPORT, 0U))
+                pwrPulse = PWR_PULSE_IDLE;
+        }
 
         UCHAR changed = stable ^ reported;
         UCHAR volMask = BTN_VOL_UP | BTN_VOL_DOWN;
         if ((changed & volMask) && ReportKey(ext, VOLUME_REPORT, stable & volMask))
             reported = (reported & ~volMask) | (stable & volMask);
-        if ((changed & BTN_POWER) && ReportKey(ext, POWER_REPORT, (stable & BTN_POWER) ? 1U : 0U))
-            reported ^= BTN_POWER;
     }
 
     PsTerminateSystemThread(STATUS_SUCCESS);
@@ -229,14 +267,20 @@ static NTSTATUS NTAPI HidRequest(PDEVICE_OBJECT Device, PIRP Irp)
         break;
     }
     case IOCTL_HID_READ_REPORT: {
-        if (!Irp->UserBuffer || len < REPORT_SIZE)
+        if (!Irp->UserBuffer || len < MAX_REPORT_SIZE)
             return CompleteIrp(Irp, STATUS_BUFFER_TOO_SMALL, 0);
         NTSTATUS st = IoCsqInsertIrpEx(&ext->ReadQueue, Irp, NULL, NULL);
         return NT_SUCCESS(st) ? STATUS_PENDING : CompleteIrp(Irp, st, 0);
     }
+    case IOCTL_HID_WRITE_REPORT:
+    case IOCTL_HID_SET_OUTPUT_REPORT:
     case IOCTL_HID_ACTIVATE_DEVICE:
     case IOCTL_HID_DEACTIVATE_DEVICE:
         return CompleteIrp(Irp, STATUS_SUCCESS, 0);
+    case IOCTL_HID_GET_FEATURE:
+    case IOCTL_HID_SET_FEATURE:
+    case IOCTL_HID_GET_INPUT_REPORT:
+    case IOCTL_HID_GET_STRING:
     default:
         return CompleteIrp(Irp, STATUS_NOT_SUPPORTED, 0);
     }

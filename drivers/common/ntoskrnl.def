@@ -61,7 +61,10 @@ EXPORTS
     ObReferenceObjectByHandle
     ObfDereferenceObject
     PoCallDriver
+    PoRegisterPowerSettingCallback
+    PoSetSystemState
     PoStartNextPowerIrp
+    PoUnregisterPowerSettingCallback
     PsCreateSystemThread
     PsGetCurrentThread
     PsTerminateSystemThread

@@ -31,10 +31,16 @@
 #define LM3632_REG_IO_CTRL      0x09U /* Read-only here */
 #define LM3632_REG_ENABLE       0x0AU /* Read-only here */
 
-#define J6P_BL_RAW_MIN          64U   /* 0x040 hard safety floor */
+#define J6P_BL_RAW_MIN          64U   /* 0x040 hard safety floor for user-mode IOCTLs */
 #define J6P_BL_RAW_MAX          2047U /* 0x7FF full 11-bit scale */
+#define J6P_BL_DEFAULT_SAFE_RAW 1024U
 #define J6P_BL_PCT_MIN          5U
 #define J6P_BL_PCT_MAX          100U
+
+static const GUID J6P_GUID_CONSOLE_DISPLAY_STATE = {
+    0x6FE69556UL, 0x704AU, 0x47A0U,
+    { 0x8FU, 0x24U, 0xC2U, 0x8DU, 0x93U, 0x6FU, 0xDAU, 0x47U }
+};
 
 #define J6P_BL_DEVICE_NAME      L"\\Device\\J6pBacklight"
 #define J6P_BL_SYMLINK_NAME     L"\\DosDevices\\J6pBacklight"
@@ -73,6 +79,9 @@ typedef struct _J6P_BL_EXT {
     FAST_MUTEX     I2cMutex;
     PUCHAR         SdaPage;
     PUCHAR         SclPage;
+    PVOID          PowerCallbackHandle;
+    ULONG          SavedRaw11;
+    BOOLEAN        DisplayOff;
     BOOLEAN        SymlinkCreated;
 } J6P_BL_EXT, *PJ6P_BL_EXT;
 
@@ -253,9 +262,26 @@ static BOOLEAN I2cWriteReg8(PUCHAR Sda, PUCHAR Scl, UCHAR Addr7, UCHAR Reg, UCHA
 /* ------------------------------------------------------------------------- */
 /* LM3632A helpers (PASSIVE_LEVEL)                                           */
 /* ------------------------------------------------------------------------- */
+static BOOLEAN Lm3632WriteRaw11UnclampedLocked(PJ6P_BL_EXT Ext, ULONG Raw11)
+{
+    /* Internal helper (caller holds Ext->I2cMutex). Allows 0x000 ONLY for
+     * GUID_CONSOLE_DISPLAY_STATE == 0 (Display Off). NEVER touches registers
+     * outside BRT_LSB (0x04) and BRT_MSB (0x05). */
+    if (Raw11 > J6P_BL_RAW_MAX)
+        Raw11 = J6P_BL_RAW_MAX;
+    UCHAR lsb = (UCHAR)(Raw11 & 0x07U);
+    UCHAR msb = (UCHAR)((Raw11 >> 3) & 0xFFU);
+    BOOLEAN ok = I2cWriteReg8(Ext->SdaPage, Ext->SclPage, J6P_BL_ADDR7, LM3632_REG_BRT_LSB, lsb);
+    if (ok)
+        ok = I2cWriteReg8(Ext->SdaPage, Ext->SclPage, J6P_BL_ADDR7, LM3632_REG_BRT_MSB, msb);
+    return ok;
+}
+
 static BOOLEAN Lm3632ReadInfo(PJ6P_BL_EXT Ext, OUT PJ6P_BL_INFO Info)
 {
     BOOLEAN ok;
+    BOOLEAN isOff;
+    ULONG   savedRaw;
     RtlZeroMemory(Info, sizeof(*Info));
 
     ExAcquireFastMutex(&Ext->I2cMutex);
@@ -265,12 +291,18 @@ static BOOLEAN Lm3632ReadInfo(PJ6P_BL_EXT Ext, OUT PJ6P_BL_INFO Info)
     (void)I2cReadReg8(Ext->SdaPage, Ext->SclPage, J6P_BL_ADDR7, LM3632_REG_CONFIG2, &Info->Reg03);
     (void)I2cReadReg8(Ext->SdaPage, Ext->SclPage, J6P_BL_ADDR7, LM3632_REG_IO_CTRL, &Info->Reg09);
     (void)I2cReadReg8(Ext->SdaPage, Ext->SclPage, J6P_BL_ADDR7, LM3632_REG_ENABLE,  &Info->Reg0A);
+    isOff    = Ext->DisplayOff;
+    savedRaw = Ext->SavedRaw11;
     ExReleaseFastMutex(&Ext->I2cMutex);
 
     if (!ok)
         return FALSE;
 
-    Info->Raw11 = (ULONG)(Info->Reg04 & 0x07U) | ((ULONG)Info->Reg05 << 3);
+    if (isOff) {
+        Info->Raw11 = ClampRaw11(savedRaw ? savedRaw : J6P_BL_DEFAULT_SAFE_RAW);
+    } else {
+        Info->Raw11 = (ULONG)(Info->Reg04 & 0x07U) | ((ULONG)Info->Reg05 << 3);
+    }
     Info->Percent = Raw11ToPercent(Info->Raw11);
     return TRUE;
 }
@@ -278,17 +310,84 @@ static BOOLEAN Lm3632ReadInfo(PJ6P_BL_EXT Ext, OUT PJ6P_BL_INFO Info)
 static BOOLEAN Lm3632SetRaw11(PJ6P_BL_EXT Ext, ULONG Raw11)
 {
     ULONG clamped = ClampRaw11(Raw11);
-    UCHAR lsb = (UCHAR)(clamped & 0x07U);
-    UCHAR msb = (UCHAR)((clamped >> 3) & 0xFFU);
-    BOOLEAN ok;
+    BOOLEAN ok = TRUE;
 
     ExAcquireFastMutex(&Ext->I2cMutex);
-    /* LM3632A latches LED current when 0x05 (MSB) is written, so write 0x04 first. */
-    ok  = I2cWriteReg8(Ext->SdaPage, Ext->SclPage, J6P_BL_ADDR7, LM3632_REG_BRT_LSB, lsb);
-    if (ok)
-        ok = I2cWriteReg8(Ext->SdaPage, Ext->SclPage, J6P_BL_ADDR7, LM3632_REG_BRT_MSB, msb);
+    Ext->SavedRaw11 = clamped;
+    if (!Ext->DisplayOff) {
+        /* LM3632A latches LED current when 0x05 (MSB) is written, so write 0x04 first. */
+        ok = Lm3632WriteRaw11UnclampedLocked(Ext, clamped);
+    }
     ExReleaseFastMutex(&Ext->I2cMutex);
     return ok;
+}
+
+static VOID RestoreBacklightIfOff(PJ6P_BL_EXT Ext)
+{
+    if (KeGetCurrentIrql() > APC_LEVEL)
+        return;
+    ExAcquireFastMutex(&Ext->I2cMutex);
+    if (Ext->DisplayOff && Ext->SdaPage && Ext->SclPage) {
+        ULONG restoreRaw = ClampRaw11(Ext->SavedRaw11 ? Ext->SavedRaw11 : J6P_BL_DEFAULT_SAFE_RAW);
+        Ext->DisplayOff = FALSE;
+        (void)Lm3632WriteRaw11UnclampedLocked(Ext, restoreRaw);
+        DbgPrint("[J6P-BL] Restored raw11=%u on Stop/Shutdown\n", restoreRaw);
+    }
+    ExReleaseFastMutex(&Ext->I2cMutex);
+}
+
+static NTSTATUS NTAPI BacklightPowerSettingCallback(
+    IN LPCGUID SettingGuid,
+    IN PVOID   Value,
+    IN ULONG   ValueLength,
+    IN PVOID   Context OPTIONAL)
+{
+    PJ6P_BL_EXT ext = (PJ6P_BL_EXT)Context;
+    if (!ext || !SettingGuid || !Value || ValueLength != sizeof(ULONG))
+        return STATUS_INVALID_PARAMETER;
+    if (memcmp(SettingGuid, &J6P_GUID_CONSOLE_DISPLAY_STATE, sizeof(GUID)) != 0)
+        return STATUS_SUCCESS;
+    if (KeGetCurrentIrql() > APC_LEVEL)
+        return STATUS_SUCCESS;
+
+    ULONG displayState = *(const ULONG *)Value; /* 0=Off, 1=On, 2=Dimmed */
+    ExAcquireFastMutex(&ext->I2cMutex);
+    if (ext->SdaPage && ext->SclPage) {
+        if (displayState == 0U) {
+            if (!ext->DisplayOff) {
+                UCHAR r04 = 0, r05 = 0;
+                if (I2cReadReg8(ext->SdaPage, ext->SclPage, J6P_BL_ADDR7, LM3632_REG_BRT_LSB, &r04) &&
+                    I2cReadReg8(ext->SdaPage, ext->SclPage, J6P_BL_ADDR7, LM3632_REG_BRT_MSB, &r05)) {
+                    ULONG curRaw = (ULONG)(r04 & 0x07U) | ((ULONG)r05 << 3);
+                    ext->SavedRaw11 = ClampRaw11((curRaw >= J6P_BL_RAW_MIN) ? curRaw : ext->SavedRaw11);
+                }
+                if (ext->SavedRaw11 < J6P_BL_RAW_MIN)
+                    ext->SavedRaw11 = J6P_BL_DEFAULT_SAFE_RAW;
+                ext->DisplayOff = TRUE;
+                (void)Lm3632WriteRaw11UnclampedLocked(ext, 0U);
+                DbgPrint("[J6P-BL] DisplayOff -> saved=%u, wrote raw11=0\n", ext->SavedRaw11);
+            }
+        } else {
+            if (ext->DisplayOff) {
+                ULONG restoreRaw = ClampRaw11(ext->SavedRaw11 ? ext->SavedRaw11 : J6P_BL_DEFAULT_SAFE_RAW);
+                ext->DisplayOff = FALSE;
+                (void)Lm3632WriteRaw11UnclampedLocked(ext, restoreRaw);
+                DbgPrint("[J6P-BL] DisplayOn(%u) -> restored raw11=%u\n", displayState, restoreRaw);
+            }
+        }
+    }
+    ExReleaseFastMutex(&ext->I2cMutex);
+    return STATUS_SUCCESS;
+}
+
+static VOID UnregisterPowerCallback(PJ6P_BL_EXT Ext)
+{
+    PVOID handle = __atomic_exchange_n(&Ext->PowerCallbackHandle, NULL, __ATOMIC_ACQ_REL);
+    if (handle) {
+        /* Never hold I2cMutex here: PoUnregisterPowerSettingCallback waits for
+         * any in-flight callback to finish synchronously. */
+        (void)PoUnregisterPowerSettingCallback(handle);
+    }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -296,6 +395,10 @@ static BOOLEAN Lm3632SetRaw11(PJ6P_BL_EXT Ext, ULONG Raw11)
 /* ------------------------------------------------------------------------- */
 static VOID StopBacklight(PJ6P_BL_EXT Ext)
 {
+    /* Unregister callback FIRST without holding I2cMutex to prevent deadlock/UAF */
+    UnregisterPowerCallback(Ext);
+    RestoreBacklightIfOff(Ext);
+
     if (Ext->SymlinkCreated) {
         UNICODE_STRING symName;
         RtlInitUnicodeString(&symName, (PCWSTR)J6P_BL_SYMLINK_NAME);
@@ -343,8 +446,12 @@ static NTSTATUS StartBacklight(PJ6P_BL_EXT Ext)
         return STATUS_DEVICE_NOT_READY;
     }
 
-    DbgPrint("[J6P-BL] LM3632A ready: r04=0x%02X r05=0x%02X r0A=0x%02X raw11=%u\n",
-             r04, r05, r0a, (ULONG)(r04 & 0x07U) | ((ULONG)r05 << 3));
+    ULONG initRaw = (ULONG)(r04 & 0x07U) | ((ULONG)r05 << 3);
+    Ext->SavedRaw11 = (initRaw >= J6P_BL_RAW_MIN) ? ClampRaw11(initRaw) : J6P_BL_DEFAULT_SAFE_RAW;
+    Ext->DisplayOff = FALSE;
+
+    DbgPrint("[J6P-BL] LM3632A ready: r04=0x%02X r05=0x%02X r0A=0x%02X raw11=%u saved=%u\n",
+             r04, r05, r0a, initRaw, Ext->SavedRaw11);
 
     UNICODE_STRING devName, symName;
     RtlInitUnicodeString(&devName, (PCWSTR)J6P_BL_DEVICE_NAME);
@@ -356,6 +463,17 @@ static NTSTATUS StartBacklight(PJ6P_BL_EXT Ext)
         return st;
     }
     Ext->SymlinkCreated = TRUE;
+
+    NTSTATUS pwrSt = PoRegisterPowerSettingCallback(
+        Ext->Fdo,
+        &J6P_GUID_CONSOLE_DISPLAY_STATE,
+        BacklightPowerSettingCallback,
+        Ext,
+        &Ext->PowerCallbackHandle);
+    if (!NT_SUCCESS(pwrSt)) {
+        DbgPrint("[J6P-BL] WARN: PoRegisterPowerSettingCallback failed: 0x%08X\n", (ULONG)pwrSt);
+        Ext->PowerCallbackHandle = NULL;
+    }
     return STATUS_SUCCESS;
 }
 
@@ -446,6 +564,12 @@ static NTSTATUS NTAPI DispatchDeviceControl(PDEVICE_OBJECT Device, PIRP Irp)
 static NTSTATUS NTAPI DispatchPower(PDEVICE_OBJECT Device, PIRP Irp)
 {
     PJ6P_BL_EXT ext = (PJ6P_BL_EXT)Device->DeviceExtension;
+    PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
+    if (sp->MinorFunction == IRP_MN_SET_POWER &&
+        sp->Parameters.Power.Type == SystemPowerState &&
+        sp->Parameters.Power.State.SystemState >= PowerSystemShutdown) {
+        RestoreBacklightIfOff(ext);
+    }
     PoStartNextPowerIrp(Irp);
     NTSTATUS st = IoAcquireRemoveLockEx(&ext->RemoveLock, Irp, __FILE__, __LINE__, sizeof(IO_REMOVE_LOCK));
     if (!NT_SUCCESS(st))
@@ -508,6 +632,8 @@ static NTSTATUS NTAPI DispatchPnp(PDEVICE_OBJECT Device, PIRP Irp)
         return st;
 
     case IRP_MN_REMOVE_DEVICE:
+        /* Unregister BEFORE RemoveLock wait and BEFORE unmapping MMIO */
+        UnregisterPowerCallback(ext);
         IoReleaseRemoveLockAndWaitEx(&ext->RemoveLock, Irp, sizeof(IO_REMOVE_LOCK));
         StopBacklight(ext);
         Irp->IoStatus.Status = STATUS_SUCCESS;

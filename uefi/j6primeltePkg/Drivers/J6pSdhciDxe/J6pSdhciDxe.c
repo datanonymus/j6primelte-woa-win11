@@ -317,7 +317,7 @@ SdhciTransferPio (
 #define J6P_GPT_P50_START           8814592ULL
 #define J6P_GPT_P50_END             9428991ULL
 #define J6P_GPT_P53_START           9674752ULL
-#define J6P_GPT_P53_END             61071319ULL
+#define J6P_GPT_P53_END_MIN         61071319ULL
 
 STATIC CONST UINT8 mJ6pStockDiskGuid[16] = {
   0x32, 0x1B, 0x10, 0x98, 0xE2, 0xBB, 0xF2, 0x4B,
@@ -464,11 +464,24 @@ J6pInitGptOverlay (
     return;
   }
 
-  UINT8 *P50 = PriEnt + (49U * 128U);
-  UINT8 *P53 = PriEnt + (52U * 128U);
-  if (J6pReadLe64 (P50 + 32) != J6P_GPT_P50_START || J6pReadLe64 (P50 + 40) != J6P_GPT_P50_END ||
-      J6pReadLe64 (P53 + 32) != J6P_GPT_P53_START || J6pReadLe64 (P53 + 40) != J6P_GPT_P53_END) {
-    DEBUG ((EFI_D_ERROR, "[J6P] GPT overlay: p50/p53 LBA mismatch, skipping patch\n"));
+  UINT8  *P50      = PriEnt + (49U * 128U);
+  UINT8  *P53      = PriEnt + (52U * 128U);
+  UINT64  P50Start = J6pReadLe64 (P50 + 32);
+  UINT64  P50End   = J6pReadLe64 (P50 + 40);
+  UINT64  P53Start = J6pReadLe64 (P53 + 32);
+  UINT64  P53End   = J6pReadLe64 (P53 + 40);
+  if (P50Start != J6P_GPT_P50_START || P50End != J6P_GPT_P50_END ||
+      P53Start != J6P_GPT_P53_START || P53End < J6P_GPT_P53_END_MIN ||
+      P53End >= (BakHdrLba - 32ULL)) {
+    DEBUG ((
+      EFI_D_ERROR,
+      "[J6P] GPT overlay: p50/p53 LBA mismatch (p50=%lu..%lu p53=%lu..%lu bak=%lu), skipping patch\n",
+      P50Start,
+      P50End,
+      P53Start,
+      P53End,
+      BakHdrLba
+      ));
     return;
   }
 
@@ -508,7 +521,10 @@ J6pInitGptOverlay (
 
   DEBUG ((
     EFI_D_WARN,
-    "[J6P] GPT RAM overlay active: p50=ESP p53=WIN entCrc=0x%08x priCrc=0x%08x bakCrc=0x%08x\n",
+    "[J6P] GPT RAM overlay active: p50=ESP p53=WIN (%lu..%lu bak=%lu) entCrc=0x%08x priCrc=0x%08x bakCrc=0x%08x\n",
+    P53Start,
+    P53End,
+    BakHdrLba,
     EntCrc,
     PriHdrCrc,
     BakHdrCrc
