@@ -1,14 +1,14 @@
-# Windows 11 21H2 ARM64 for Samsung Galaxy J6+ (`SM-J610F` / `j6primelte`)
+# Windows 11 ARM64 for Samsung Galaxy J6+ (`SM-J610F` / `j6primelte`)
 
-**Release `v1.1.0` (Stage 2 — commit `2b13d55`) — maintained by `datanonymus`**
+**Release `v1.2.0` (Stage 2 — commit `2b13d55`) — maintained by `datanonymus`**
 
-Native UEFI (`Mu-Silicium`) + custom ARM64 Windows kernel drivers bringing **Windows 11 Pro 21H2 (`22000.318`) ARM64** to the **Samsung Galaxy J6+ (`SM-J610F`, Qualcomm MSM8917 Snapdragon 425, 3/32 GB & 4/64 GB variants)** — with working **802.11b/g/n internal Wi-Fi**, **MicroSD (cold-boot)**, **10-point multitouch**, **hardware buttons**, **native Battery & Fuel Gauge**, **33W dynamic fast charging**, **hardware LCD backlight + Fluent tray app**, **USB 2.0 High-Speed (480 Mbps) OTG with reboot-free hot-plug**, RDP access, and clean shutdown/reboot.
+Native UEFI (`Mu-Silicium`) + custom ARM64 Windows kernel drivers bringing **Windows 11 Pro ARM64** to the **Samsung Galaxy J6+ (`SM-J610F`, Qualcomm MSM8917 Snapdragon 425, 3/32 GB & 4/64 GB variants)** — with working **802.11b/g/n internal Wi-Fi**, **MicroSD (cold-boot)**, **10-point multitouch**, **hardware buttons**, **native Battery & Fuel Gauge**, **33W dynamic fast charging**, **hardware LCD backlight + Fluent tray app**, **USB 2.0 High-Speed (480 Mbps) OTG with reboot-free hot-plug**, RDP access, and clean shutdown/reboot.
 
 > **Variant note:** Both **3/32 GB** and **4/64 GB** eMMC layouts are supported by `j6p_gpt_filter.sys` and `deploy_win11_offline.ps1`. On **64 GB** models, open **Disk Management → Extend Volume `C:`** after first boot to claim the full `~53.6 GiB` partition. On **4 GB RAM** models, Windows currently reports `~3 GB` (`2.70 GB usable`) under the existing MemoryMap.
 
 > [!CAUTION]
 > **READ BEFORE PROCEEDING**
-> - **ONLY Windows 11 21H2 (`22000.318` / `22000.x`) ARM64 is supported.** **DO NOT use Windows 11 24H2** — the Snapdragon 425 Cortex-A53 is ARMv8.0 and lacks ARMv8.1 instructions required by 24H2.
+> - **ONLY Windows 11 23H2 (`22631.x`) ARM64 and below is supported.** **DO NOT use Windows 11 24H2** — the Snapdragon 425 Cortex-A53 is ARMv8.0 and lacks ARMv8.1 instructions required by 24H2.
 > - **Back up your device first!** Always dump `efs` (`p22`), `modem` (`p44`), `apnhlos` (`p45`), `boot` (`p23`), `dtbo` (`p25`), and raw GPT before making any changes.
 > - **This repository distributes source code, ACPI tables, docs, and scripts ONLY.** It contains **NO** Windows ISO/ESD, **NO** `.vhd` images, **NO** private signing keys (`.pfx`), and **NO** proprietary Samsung/Qualcomm firmware blobs (`wcnss.*`, `WCNSS_qcom_wlan_nv.bin`, `mac.info`). You extract firmware directly from your own phone.
 > - Flashing custom boot images and repartitioning/formatting storage carries risk of data loss. Proceed at your own risk.
@@ -19,7 +19,7 @@ Native UEFI (`Mu-Silicium`) + custom ARM64 Windows kernel drivers bringing **Win
 
 | Component | Status | Notes |
 | --- | --- | --- |
-| Windows 11 Pro 21H2 (`22000.318`) ARM64 | **Working** | Full desktop boot without USB OTG required |
+| Windows 11 Pro 23H2 (`22631.x`) ARM64 | **Working** | Full desktop boot without USB OTG required |
 | CPU (`4x Cortex-A53`) | **Working** | All 4 cores running at `1.40 GHz` |
 | RAM (`3 GB` / `4 GB` LPDDR3) | **Working** | `2.70 GB` usable under 4 GB physical address space (`4 GB` models currently limited to `~3 GB` by MemoryMap) |
 | Display (`S6D7AT0B01`, `720x1480`) | **Working** | SimpleFB relocated 32-bit BGRX8888 framebuffer (`0xA9000000`, 5 MB) |
