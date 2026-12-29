@@ -118,6 +118,11 @@
   j6primeltePkg/Drivers/J6pWcnssDxe/J6pWcnssDxe.inf
 
   #
+  # Phase 5B-1: Opt-in non-fatal ADSP PIL + SMD apr_audio_svc + APR AVCS smoke probe
+  #
+  j6primeltePkg/Drivers/J6pAdspDxe/J6pAdspDxe.inf
+
+  #
   # Input
   #
   SiliciumPkg/Drivers/KeypadDxe/KeypadDxe.inf

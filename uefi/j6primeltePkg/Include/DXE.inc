@@ -29,6 +29,7 @@
   INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
   INF j6primeltePkg/Drivers/EfiLogFlushDxe/EfiLogFlushDxe.inf
   INF j6primeltePkg/Drivers/J6pWcnssDxe/J6pWcnssDxe.inf
+  INF j6primeltePkg/Drivers/J6pAdspDxe/J6pAdspDxe.inf
 
 !if $(USE_CUSTOM_DISPLAY_DRIVER) == 0
   INF SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
