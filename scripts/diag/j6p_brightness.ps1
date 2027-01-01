@@ -89,9 +89,9 @@ public static class J6pBacklightNative
     private static string DescribeWin32Error(int err)
     {
         if (err == 2)
-            return "ERROR_FILE_NOT_FOUND (2): j6p_backlight.sys chưa được cài hoặc chưa khởi chạy (thiếu ACPI\\J6PL0001).";
+            return "ERROR_FILE_NOT_FOUND (2): j6p_backlight.sys is not installed or not started (missing ACPI\\J6PL0001).";
         if (err == 5)
-            return "ERROR_ACCESS_DENIED (5): Không đủ quyền truy cập \\\\.\\J6pBacklight. Hãy chạy PowerShell bằng quyền Administrator.";
+            return "ERROR_ACCESS_DENIED (5): Insufficient permissions to access \\\\.\\J6pBacklight. Run PowerShell as Administrator.";
         return string.Format("Win32 error {0} (0x{0:X8})", err);
     }
 
@@ -108,9 +108,9 @@ public static class J6pBacklightNative
             uint returned = 0;
             bool ok = DeviceIoControl(h, IOCTL_J6P_BL_GET, IntPtr.Zero, 0, outBuf, (uint)outSize, out returned, IntPtr.Zero);
             if (!ok)
-                throw new InvalidOperationException("IOCTL_J6P_BL_GET thất bại: " + DescribeWin32Error(Marshal.GetLastWin32Error()));
+                throw new InvalidOperationException("IOCTL_J6P_BL_GET failed: " + DescribeWin32Error(Marshal.GetLastWin32Error()));
             if (returned < (uint)outSize)
-                throw new InvalidOperationException("IOCTL_J6P_BL_GET trả về thiếu dữ liệu: " + returned + " bytes.");
+                throw new InvalidOperationException("IOCTL_J6P_BL_GET returned incomplete data: " + returned + " bytes.");
             return (J6pBlInfo)Marshal.PtrToStructure(outBuf, typeof(J6pBlInfo));
         }
         finally
@@ -140,9 +140,9 @@ public static class J6pBacklightNative
             uint returned = 0;
             bool ok = DeviceIoControl(h, IOCTL_J6P_BL_SET, inBuf, (uint)inSize, outBuf, (uint)outSize, out returned, IntPtr.Zero);
             if (!ok)
-                throw new InvalidOperationException("IOCTL_J6P_BL_SET thất bại: " + DescribeWin32Error(Marshal.GetLastWin32Error()));
+                throw new InvalidOperationException("IOCTL_J6P_BL_SET failed: " + DescribeWin32Error(Marshal.GetLastWin32Error()));
             if (returned < (uint)outSize)
-                throw new InvalidOperationException("IOCTL_J6P_BL_SET trả về thiếu dữ liệu: " + returned + " bytes.");
+                throw new InvalidOperationException("IOCTL_J6P_BL_SET returned incomplete data: " + returned + " bytes.");
             return (J6pBlInfo)Marshal.PtrToStructure(outBuf, typeof(J6pBlInfo));
         }
         finally
@@ -166,7 +166,7 @@ function Format-BlInfo {
 }
 
 if ($Set -ge 0 -and $Raw -ge 0) {
-    throw "Chỉ truyền -Set hoặc -Raw, không dùng đồng thời cả hai."
+    throw "Specify either -Set or -Raw, not both."
 }
 
 if ($Get -and $Set -lt 0 -and $Raw -lt 0) {
@@ -220,7 +220,7 @@ $lblTitle = New-Object System.Windows.Forms.Label
 $lblTitle.Location = New-Object System.Drawing.Point(16, 12)
 $lblTitle.Size = New-Object System.Drawing.Size(328, 22)
 $lblTitle.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
-$lblTitle.Text = ("Độ sáng: {0}%  (Raw11: {1} / 0x{1:X3})" -f $initial.Percent, $initial.Raw11)
+$lblTitle.Text = ("Brightness: {0}%  (Raw11: {1} / 0x{1:X3})" -f $initial.Percent, $initial.Raw11)
 $form.Controls.Add($lblTitle)
 
 $slider = New-Object System.Windows.Forms.TrackBar
@@ -253,11 +253,11 @@ $applyPercent = {
         $rb = [J6pBacklightNative]::SetBrightness([J6pBacklightNative]::MODE_PERCENT, [uint32]$target)
         $script:updatingUi = $true
         $slider.Value = [Math]::Max(5, [Math]::Min(100, [int]$rb.Percent))
-        $lblTitle.Text = ("Độ sáng: {0}%  (Raw11: {1} / 0x{1:X3})" -f $rb.Percent, $rb.Raw11)
+        $lblTitle.Text = ("Brightness: {0}%  (Raw11: {1} / 0x{1:X3})" -f $rb.Percent, $rb.Raw11)
         $lblStatus.Text = ("r02=0x{0:X2}  r03=0x{1:X2}  r04=0x{2:X2}  r05=0x{3:X2}  r09=0x{4:X2}  r0A=0x{5:X2}" -f `
             $rb.Reg02, $rb.Reg03, $rb.Reg04, $rb.Reg05, $rb.Reg09, $rb.Reg0A)
     } catch {
-        $lblStatus.Text = "Lỗi: " + $_.Exception.Message
+        $lblStatus.Text = "Error: " + $_.Exception.Message
     } finally {
         $script:updatingUi = $false
     }

@@ -22,7 +22,7 @@ reference/
 tools/wdk_arm64/
 tools/
 
-# Signing keys & certificates (generate your own with scripts/new_test_cert.ps1)
+# Signing keys & certificates (generate your own with scripts/dev/new_test_cert.ps1)
 *.pfx
 *.cer
 *.pvk

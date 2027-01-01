@@ -2,7 +2,7 @@
 .SYNOPSIS
     Packages a clean GitHub Release archive (j6primelte-woa-<Version>-release.zip)
     plus SHA256SUMS.txt containing source, docs, scripts, prebuilt Mu-j6primelte.img,
-    the 6 signed ARM64 drivers + j6p_brightness_tray.exe, and public WoATestSign.cer ONLY.
+    the 7 signed ARM64 drivers + j6p_brightness_tray.exe, and public WoATestSign.cer ONLY.
 
 .DESCRIPTION
     Hard fail-fast gates block any forbidden files (.pfx, private keys, firmware/,
@@ -14,7 +14,7 @@ param(
     [string]$RepoRoot = "",
     [string]$BinariesRoot = "",
     [string]$OutDir = "",
-    [string]$Version = "v1.1.0"
+    [string]$Version = "v1.3.0"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,7 +28,7 @@ function Resolve-Abs {
 }
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
-    $parent = Split-Path -Parent $PSScriptRoot
+    $parent = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     $relCandidate = Join-Path $parent "release\j6primelte-woa-win11"
     if ((Test-Path -LiteralPath (Join-Path $relCandidate "docs\INSTALL.md")) -and (Test-Path -LiteralPath (Join-Path $relCandidate "README.md"))) {
         $RepoRoot = $relCandidate
@@ -140,8 +140,10 @@ try {
     $driverFiles = @(
         "sec_ts_touch\sec_ts_touch.sys",
         "sec_ts_touch\sec_ts_touch.inf",
+        "sec_ts_touch\sec_ts_touch.cat",
         "j6p_buttons\j6p_buttons.sys",
         "j6p_buttons\j6p_buttons.inf",
+        "j6p_buttons\j6p_buttons.cat",
         "j6p_gpt_filter\j6p_gpt_filter.sys",
         "j6p_wcnss_wifi\j6p_wcnss_wifi.sys",
         "j6p_wcnss_wifi\j6p_wcnss_wifi.inf",
@@ -153,11 +155,16 @@ try {
         "j6p_backlight\j6p_backlight.inf",
         "j6p_backlight\j6p_backlight.cat",
         "j6p_backlight\j6p_brightness_tray.exe",
-        "j6p_backlight\install_brightness_tray.ps1"
+        "j6p_backlight\install_brightness_tray.ps1",
+        "j6p_cajon_audio\j6p_cajon_audio.sys",
+        "j6p_cajon_audio\j6p_cajon_audio.inf",
+        "j6p_cajon_audio\j6p_cajon_audio.cat"
     )
     $signedVerifyList = @(
         "sec_ts_touch\sec_ts_touch.sys",
+        "sec_ts_touch\sec_ts_touch.cat",
         "j6p_buttons\j6p_buttons.sys",
+        "j6p_buttons\j6p_buttons.cat",
         "j6p_gpt_filter\j6p_gpt_filter.sys",
         "j6p_wcnss_wifi\j6p_wcnss_wifi.sys",
         "j6p_wcnss_wifi\j6p_wcnss_wifi.cat",
@@ -165,7 +172,9 @@ try {
         "j6p_battery\j6p_battery.cat",
         "j6p_backlight\j6p_backlight.sys",
         "j6p_backlight\j6p_backlight.cat",
-        "j6p_backlight\j6p_brightness_tray.exe"
+        "j6p_backlight\j6p_brightness_tray.exe",
+        "j6p_cajon_audio\j6p_cajon_audio.sys",
+        "j6p_cajon_audio\j6p_cajon_audio.cat"
     )
 
     foreach ($df in $driverFiles) {
@@ -237,7 +246,9 @@ try {
         "out\Mu-j6primelte.img",
         "drivers\out_arm64\WoATestSign.cer",
         "drivers\out_arm64\sec_ts_touch\sec_ts_touch.sys",
+        "drivers\out_arm64\sec_ts_touch\sec_ts_touch.cat",
         "drivers\out_arm64\j6p_buttons\j6p_buttons.sys",
+        "drivers\out_arm64\j6p_buttons\j6p_buttons.cat",
         "drivers\out_arm64\j6p_gpt_filter\j6p_gpt_filter.sys",
         "drivers\out_arm64\j6p_wcnss_wifi\j6p_wcnss_wifi.sys",
         "drivers\out_arm64\j6p_wcnss_wifi\j6p_wcnss_wifi.cat",
@@ -245,7 +256,9 @@ try {
         "drivers\out_arm64\j6p_battery\j6p_battery.cat",
         "drivers\out_arm64\j6p_backlight\j6p_backlight.sys",
         "drivers\out_arm64\j6p_backlight\j6p_backlight.cat",
-        "drivers\out_arm64\j6p_backlight\j6p_brightness_tray.exe"
+        "drivers\out_arm64\j6p_backlight\j6p_brightness_tray.exe",
+        "drivers\out_arm64\j6p_cajon_audio\j6p_cajon_audio.sys",
+        "drivers\out_arm64\j6p_cajon_audio\j6p_cajon_audio.cat"
     )
     foreach ($ht in $hashTargets) {
         $hp = Join-Path $stageDir $ht

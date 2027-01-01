@@ -1,10 +1,10 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Deploys Windows 11 21H2 ARM64 (22000.318 Pro, Index 6) offline to Galaxy J6+
-    (SM-J610F / j6primelte) with signed sec_ts_touch.sys + j6p_buttons.sys,
+    Deploys Windows 11 ARM64 (21H2-23H2, <= 22631.x, Pro Index 6; NO 24H2) offline to Galaxy J6+
+    (SM-J610F / j6primelte, 3/32 GB & 4/64 GB) with all 7 signed ARM64 drivers,
     unattend.xml, test-signing cert in ROOT + TrustedPublisher, Pagefile,
-    Minidump, and BCD flags.
+    Minidump, and native GPT BCD flags.
 
 .DESCRIPTION
     Supports two modes (because user has NO USB OTG cable):
@@ -29,7 +29,7 @@ param(
     [string]$DriversDir = ".\drivers\out_arm64",
     [string]$CertPath = ".\drivers\out_arm64\WoATestSign.cer",
     [string]$UnattendPath = ".\windows\unattend.xml",
-    [string]$PatchScript = ".\scripts\patch_vhd_guids.py",
+    [string]$PatchScript = ".\scripts\install\patch_vhd_guids.py",
     [string]$AdbPath = "",
     [string]$EspLetter = "S",
     [string]$WinLetter = "W",
@@ -655,7 +655,7 @@ try {
         Start-Sleep -Seconds 1
     } else {
         Write-Host "=== [1/7] UMS Mode ===" -ForegroundColor Yellow
-        Write-Host "Before continuing, expose mmcblk0p54 (300 MiB) as ${EspLetter}: and mmcblk0p55 (~23.2 GiB) as ${WinLetter}:"
+        Write-Host "Before continuing, expose mmcblk0p50 (300 MiB) as ${EspLetter}: and mmcblk0p53 (~24.5 GiB / ~53.6 GiB) as ${WinLetter}:"
         $confirm = Read-Host "Type YES to format ${EspLetter}: (FAT32) and ${WinLetter}: (NTFS)"
         if ($confirm -cne "YES") { Write-Host "Aborted."; exit 0 }
         Invoke-Diskpart @(
@@ -676,11 +676,11 @@ try {
         Copy-Item -Path $gptFilterSrc -Destination $gptFilterDst -Force
         Write-Host "  Refreshed $gptFilterDst"
 
-        # Replace sec_ts_touch & j6p_buttons via official DISM (DriverStore is owned by TrustedInstaller)
+        # Replace INF-installed drivers via official DISM (DriverStore is owned by TrustedInstaller)
         $drvTable = & dism /Image:"${WinLetter}:\" /Get-Drivers /Format:Table
         if ($LASTEXITCODE -ne 0) { throw "dism /Get-Drivers failed ($LASTEXITCODE)" }
         foreach ($line in $drvTable) {
-            if ($line -match "^\s*(oem\d+\.inf)\s*\|\s*(sec_ts_touch\.inf|j6p_buttons\.inf)\b") {
+            if ($line -match "^\s*(oem\d+\.inf)\s*\|\s*(sec_ts_touch\.inf|j6p_buttons\.inf|j6p_battery\.inf|j6p_backlight\.inf|j6p_cajon_audio\.inf)\b") {
                 $oemInf = $Matches[1]
                 $origInf = $Matches[2]
                 Write-Host "  Removing old $oemInf ($origInf)..."
@@ -688,7 +688,7 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "dism /Remove-Driver $oemInf failed ($LASTEXITCODE)" }
             }
         }
-        Write-Host "  Re-injecting refreshed .reloc-enabled sec_ts_touch + j6p_buttons via DISM..."
+        Write-Host "  Re-injecting refreshed signed ARM64 drivers via DISM..."
         & dism /Image:"${WinLetter}:\" /Add-Driver /Driver:"$DriversDir" /Recurse /ForceUnsigned
         if ($LASTEXITCODE -ne 0) { throw "dism /Add-Driver failed ($LASTEXITCODE)" }
 
@@ -697,13 +697,13 @@ try {
         $unattendDst = Join-Path $pantherDir "unattend.xml"
         Copy-Item -Path $UnattendPath -Destination $unattendDst -Force
         Write-Host "  Refreshed $unattendDst"
-        Write-Host "  Verified winload.efi, refreshed all 3 signed .reloc .sys drivers, and unattend.xml present."
+        Write-Host "  Verified winload.efi, refreshed all 7 signed ARM64 drivers, and unattend.xml present."
     } else {
-        Write-Host "`n=== [2/7] Applying Windows 11 21H2 ARM64 (Index $ImageIndex, Compact) ===" -ForegroundColor Yellow
+        Write-Host "`n=== [2/7] Applying Windows 11 ARM64 (21H2-23H2, Index $ImageIndex, Compact) ===" -ForegroundColor Yellow
         & dism /Apply-Image /ImageFile:"$EsdPath" /Index:$ImageIndex /ApplyDir:"${WinLetter}:\" /Compact
         if ($LASTEXITCODE -ne 0) { throw "dism /Apply-Image failed ($LASTEXITCODE)" }
 
-        Write-Host "`n=== [3/7] Injecting signed ARM64 drivers (sec_ts_touch + j6p_buttons + boot-start j6p_gpt_filter) ===" -ForegroundColor Yellow
+        Write-Host "`n=== [3/7] Injecting signed ARM64 drivers (7 drivers including boot-start j6p_gpt_filter) ===" -ForegroundColor Yellow
         & dism /Image:"${WinLetter}:\" /Add-Driver /Driver:"$DriversDir" /Recurse /ForceUnsigned
         if ($LASTEXITCODE -ne 0) { throw "dism /Add-Driver failed ($LASTEXITCODE)" }
 
@@ -784,7 +784,7 @@ try {
     Set-OfflineRegValue -SubKeyPath $diskClassSub -Name "UpperFilters" -Value ([string[]]$newUpper.ToArray()) -Kind ([Microsoft.Win32.RegistryValueKind]::MultiString)
     Write-Host "  Registered j6p_gpt_filter (Start=0) UpperFilters=$($newUpper -join ', ')"
 
-    # Ensure sdbus and sdstor boot-start overrides stay enabled (prevents BSOD 0x7B on fresh Win11 22000.318)
+    # Ensure sdbus and sdstor boot-start overrides stay enabled (prevents BSOD 0x7B on fresh Win11 21H2-23H2)
     foreach ($sdSvc in @("sdbus", "sdstor")) {
         $soSub = "J6P_SYS\ControlSet001\Services\$sdSvc\StartOverride"
         Set-OfflineRegValue -SubKeyPath $soSub -Name "0" -Value 0 -Kind ([Microsoft.Win32.RegistryValueKind]::DWord)

@@ -12,18 +12,40 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$InstallDir  = Join-Path $env:LOCALAPPDATA 'J6P'
+$LocalAppData = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    $env:LOCALAPPDATA
+} else {
+    Join-Path $env:USERPROFILE 'AppData\Local'
+}
+$InstallDir  = Join-Path $LocalAppData 'J6P'
 $ExeName     = 'j6p_brightness_tray.exe'
 $TargetExe   = Join-Path $InstallDir $ExeName
 $RunKeyPath  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunValName  = 'J6pBrightnessTray'
-$SourceExe   = Join-Path $PSScriptRoot $ExeName
+
+function Resolve-SourceExe {
+    $candidates = @((Join-Path $PSScriptRoot $ExeName))
+    $parent1 = Split-Path -Parent $PSScriptRoot
+    $parent2 = if ($parent1) { Split-Path -Parent $parent1 } else { '' }
+    if ($parent2) {
+        $candidates += Join-Path $parent2 "drivers\out_arm64\j6p_backlight\$ExeName"
+    }
+    $candidates += Join-Path $PWD.ProviderPath "drivers\out_arm64\j6p_backlight\$ExeName"
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path -LiteralPath $c)) {
+            return $c
+        }
+    }
+    return $candidates[0]
+}
+
+$SourceExe = Resolve-SourceExe
 
 function Stop-TrayProcess {
     $procs = Get-Process -Name 'j6p_brightness_tray' -ErrorAction SilentlyContinue
     if ($procs) {
         $procs | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 250
+        Start-Sleep -Milliseconds 300
     }
 }
 
@@ -53,7 +75,7 @@ if ($Uninstall) {
     exit 0
 }
 
-if (-not (Test-Path $SourceExe)) {
+if (-not (Test-Path -LiteralPath $SourceExe)) {
     throw "Source binary not found: $SourceExe"
 }
 
@@ -64,8 +86,21 @@ if (-not (Test-Path $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
 
-Copy-Item -Path $SourceExe -Destination $TargetExe -Force
-Write-Host "Copied: $TargetExe"
+$copied = $false
+for ($attempt = 1; $attempt -le 5; $attempt++) {
+    try {
+        Copy-Item -LiteralPath $SourceExe -Destination $TargetExe -Force
+        $copied = $true
+        break
+    } catch {
+        if ($attempt -eq 5) { throw }
+        Stop-TrayProcess
+        Start-Sleep -Milliseconds 200
+    }
+}
+if ($copied) {
+    Write-Host "Copied: $TargetExe"
+}
 
 if (-not (Test-Path $RunKeyPath)) {
     New-Item -Path $RunKeyPath -Force | Out-Null
@@ -73,5 +108,9 @@ if (-not (Test-Path $RunKeyPath)) {
 Set-ItemProperty -Path $RunKeyPath -Name $RunValName -Value ('"' + $TargetExe + '"')
 Write-Host "Registered autostart: $RunKeyPath\$RunValName"
 
-Start-Process -FilePath $TargetExe
-Write-Host 'Started J6+ Brightness Tray.'
+try {
+    Start-Process -FilePath $TargetExe -WorkingDirectory $InstallDir
+    Write-Host 'Started J6+ Brightness Tray.'
+} catch {
+    Write-Warning "Autostart is registered, but immediate launch failed: $($_.Exception.Message)"
+}

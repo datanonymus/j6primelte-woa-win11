@@ -10,6 +10,7 @@
  * Win11 22000.318 ARM64 ntoskrnl.exe and hidclass.sys.
  */
 
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -42,6 +43,15 @@
 #define CONTAINING_RECORD(address, type, field) \
     ((type *)((char *)(address) - offsetof(type, field)))
 #endif
+#ifndef RTL_NUMBER_OF
+#define RTL_NUMBER_OF(A) (sizeof(A) / sizeof((A)[0]))
+#endif
+#ifndef FIELD_OFFSET
+#define FIELD_OFFSET(type, field) ((LONG)offsetof(type, field))
+#endif
+#ifndef MAXULONG
+#define MAXULONG 0xFFFFFFFFUL
+#endif
 
 /* Fundamental Windows scalar types (LLP64 on Windows ARM64) */
 typedef void                  VOID, *PVOID;
@@ -51,7 +61,7 @@ typedef unsigned char         BOOLEAN, *PBOOLEAN;
 typedef unsigned char         KIRQL, *PKIRQL;
 typedef short                 SHORT, CSHORT;
 typedef unsigned short        USHORT, *PUSHORT;
-typedef uint16_t              WCHAR, *PWCHAR;
+typedef uint16_t              WCHAR, *PWCHAR, *PWSTR;
 typedef const uint16_t       *PCWSTR;
 typedef int32_t               LONG, *PLONG;
 typedef uint32_t              ULONG, *PULONG;
@@ -76,7 +86,10 @@ typedef ULONG                 MEMORY_CACHING_TYPE;
 #define STATUS_CONTINUE_COMPLETION    ((NTSTATUS)0x00000000L)
 #define STATUS_TIMEOUT                ((NTSTATUS)0x00000102L)
 #define STATUS_PENDING                ((NTSTATUS)0x00000103L)
+#define STATUS_BUFFER_OVERFLOW        ((NTSTATUS)0x80000005L)
+#define STATUS_DEVICE_BUSY            ((NTSTATUS)0x80000011L)
 #define STATUS_UNSUCCESSFUL           ((NTSTATUS)0xC0000001L)
+#define STATUS_NOT_IMPLEMENTED        ((NTSTATUS)0xC0000002L)
 #define STATUS_INVALID_PARAMETER      ((NTSTATUS)0xC000000DL)
 #define STATUS_NO_SUCH_DEVICE         ((NTSTATUS)0xC000000EL)
 #define STATUS_INVALID_DEVICE_REQUEST ((NTSTATUS)0xC0000010L)
@@ -84,15 +97,29 @@ typedef ULONG                 MEMORY_CACHING_TYPE;
 #define STATUS_INSUFFICIENT_RESOURCES ((NTSTATUS)0xC000009AL)
 #define STATUS_MEDIA_WRITE_PROTECTED  ((NTSTATUS)0xC00000A2L)
 #define STATUS_DEVICE_NOT_READY       ((NTSTATUS)0xC00000A3L)
+#define STATUS_IO_TIMEOUT             ((NTSTATUS)0xC00000B5L)
 #define STATUS_NOT_SUPPORTED          ((NTSTATUS)0xC00000BBL)
 #define STATUS_CANCELLED              ((NTSTATUS)0xC0000120L)
+#define STATUS_DEVICE_CONFIGURATION_ERROR ((NTSTATUS)0xC0000182L)
+#define STATUS_INVALID_DEVICE_STATE   ((NTSTATUS)0xC0000184L)
 #define STATUS_IO_DEVICE_ERROR        ((NTSTATUS)0xC0000185L)
+#define STATUS_DEVICE_PROTOCOL_ERROR  ((NTSTATUS)0xC0000186L)
+#define STATUS_NOT_FOUND              ((NTSTATUS)0xC0000225L)
+#define STATUS_NO_MATCH               ((NTSTATUS)0xC0000272L)
+#define STATUS_NOINTERFACE            ((NTSTATUS)0xC00002B9L)
 
 /* Constants */
 #define IO_NO_INCREMENT      0
 #define PASSIVE_LEVEL        ((KIRQL)0)
 #define APC_LEVEL            ((KIRQL)1)
+#define LOW_REALTIME_PRIORITY 16L
+#define OBJ_CASE_INSENSITIVE 0x00000040UL
 #define OBJ_KERNEL_HANDLE    0x00000200UL
+#define KEY_SET_VALUE        0x0002UL
+#define KEY_WRITE            0x00020006UL
+#define REG_OPTION_NON_VOLATILE 0x00000000UL
+#define REG_SZ               1UL
+#define REG_DWORD            4UL
 #define SYNCHRONIZE          0x00100000UL
 #define KernelMode           ((KPROCESSOR_MODE)0)
 #define Executive            ((KWAIT_REASON)0)
@@ -158,7 +185,19 @@ typedef ULONG                 MEMORY_CACHING_TYPE;
 #define SystemPowerState               0U
 #define DevicePowerState               1U
 #define PowerSystemShutdown            6U
+#define PowerDeviceD0                  1U
 #define PowerDeviceD3                  4U
+
+#define DEVICE_DESCRIPTION_VERSION     0U
+#define Internal                       0U
+
+typedef union _POWER_STATE {
+    ULONG SystemState;
+    ULONG DeviceState;
+} POWER_STATE, *PPOWER_STATE;
+_Static_assert(sizeof(POWER_STATE) == 4, "POWER_STATE size");
+
+typedef struct _DEVICE_CAPABILITIES *PDEVICE_CAPABILITIES;
 
 /* Core kernel structs */
 typedef union _LARGE_INTEGER {
@@ -170,6 +209,30 @@ typedef union _LARGE_INTEGER {
 } LARGE_INTEGER, *PLARGE_INTEGER;
 
 typedef LARGE_INTEGER PHYSICAL_ADDRESS, *PPHYSICAL_ADDRESS;
+
+typedef struct _DEVICE_DESCRIPTION {
+    ULONG            Version;
+    BOOLEAN          Master;
+    BOOLEAN          ScatterGather;
+    BOOLEAN          DemandMode;
+    BOOLEAN          AutoInitialize;
+    BOOLEAN          Dma32BitAddresses;
+    BOOLEAN          IgnoreCount;
+    BOOLEAN          Reserved1;
+    BOOLEAN          Dma64BitAddresses;
+    ULONG            BusNumber;
+    ULONG            DmaChannel;
+    ULONG            InterfaceType;
+    ULONG            DmaWidth;
+    ULONG            DmaSpeed;
+    ULONG            MaximumLength;
+    ULONG            DmaPort;
+    ULONG            DmaAddressWidth;
+    ULONG            DmaControllerInstance;
+    ULONG            DmaRequestLine;
+    PHYSICAL_ADDRESS DeviceAddress;
+} DEVICE_DESCRIPTION, *PDEVICE_DESCRIPTION;
+_Static_assert(sizeof(DEVICE_DESCRIPTION) == 0x40, "ARM64 DEVICE_DESCRIPTION size");
 
 typedef struct _LIST_ENTRY {
     struct _LIST_ENTRY *Flink;
@@ -594,11 +657,13 @@ static inline VOID IoCopyCurrentIrpStackLocationToNext(IN OUT PIRP Irp)
 }
 
 /* Imported ntoskrnl.exe routines */
+int      _vsnprintf(CHAR *Buffer, SIZE_T Count, CONST CHAR *Format, va_list ArgPtr);
 ULONG    DbgPrint(CONST CHAR *Format, ...);
 VOID     NTAPI ExAcquireFastMutex(IN OUT PFAST_MUTEX FastMutex);
 VOID     NTAPI ExReleaseFastMutex(IN OUT PFAST_MUTEX FastMutex);
 PVOID    NTAPI ExAllocatePoolWithTag(IN ULONG PoolType, IN SIZE_T NumberOfBytes, IN ULONG Tag);
 VOID     NTAPI ExFreePoolWithTag(IN PVOID P, IN ULONG Tag);
+ULONG    NTAPI ExSetTimerResolution(IN ULONG DesiredTime, IN BOOLEAN SetResolution);
 NTSTATUS NTAPI IoAcquireRemoveLockEx(IN PIO_REMOVE_LOCK RemoveLock, IN PVOID Tag, IN CONST CHAR *File, IN ULONG Line, IN ULONG RemlockSize);
 NTSTATUS NTAPI IoAttachDeviceToDeviceStackSafe(IN PDEVICE_OBJECT SourceDevice, IN PDEVICE_OBJECT TargetDevice, OUT PDEVICE_OBJECT *AttachedToDeviceObject);
 PIRP     NTAPI IoBuildSynchronousFsdRequest(
@@ -653,11 +718,16 @@ NTSTATUS NTAPI KeDelayExecutionThread(IN KPROCESSOR_MODE WaitMode, IN BOOLEAN Al
 VOID     NTAPI KeInitializeEvent(OUT PKEVENT Event, IN EVENT_TYPE Type, IN BOOLEAN State);
 VOID     NTAPI KeInitializeMutex(OUT PKMUTEX Mutex, IN ULONG Level);
 VOID     NTAPI KeInitializeSpinLock(OUT PKSPIN_LOCK SpinLock);
+ULONGLONG NTAPI KeQueryInterruptTimePrecise(OUT ULONGLONG *QpcTimeStamp);
 ULONGLONG NTAPI KeQueryUnbiasedInterruptTime(VOID);
+LONG     NTAPI KeReadStateEvent(IN PKEVENT Event);
 LONG     NTAPI KeReleaseMutex(IN OUT PKMUTEX Mutex, IN BOOLEAN Wait);
 VOID     NTAPI KeReleaseSpinLock(IN OUT PKSPIN_LOCK SpinLock, IN KIRQL NewIrql);
+SIZE_T   NTAPI RtlCompareMemory(IN CONST VOID *Source1, IN CONST VOID *Source2, IN SIZE_T Length);
 VOID     NTAPI RtlInitUnicodeString(OUT PUNICODE_STRING DestinationString, IN PCWSTR SourceString OPTIONAL);
 LONG     NTAPI KeSetEvent(IN OUT PKEVENT Event, IN LONG Increment, IN BOOLEAN Wait);
+PVOID    NTAPI KeGetCurrentThread(VOID);
+LONG     NTAPI KeSetPriorityThread(IN PVOID Thread, IN LONG Priority);
 VOID     NTAPI KeStallExecutionProcessor(IN ULONG MicroSeconds);
 NTSTATUS NTAPI KeWaitForSingleObject(
     IN PVOID Object,
@@ -665,6 +735,14 @@ NTSTATUS NTAPI KeWaitForSingleObject(
     IN KPROCESSOR_MODE WaitMode,
     IN BOOLEAN Alertable,
     IN PLARGE_INTEGER Timeout OPTIONAL);
+PVOID    NTAPI MmAllocateContiguousMemorySpecifyCache(
+    IN SIZE_T NumberOfBytes,
+    IN PHYSICAL_ADDRESS LowestAcceptableAddress,
+    IN PHYSICAL_ADDRESS HighestAcceptableAddress,
+    IN PHYSICAL_ADDRESS BoundaryAddressMultiple OPTIONAL,
+    IN MEMORY_CACHING_TYPE CacheType);
+VOID     NTAPI MmFreeContiguousMemory(IN PVOID BaseAddress);
+PHYSICAL_ADDRESS NTAPI MmGetPhysicalAddress(IN PVOID BaseAddress);
 PVOID    NTAPI MmMapIoSpace(IN PHYSICAL_ADDRESS PhysicalAddress, IN SIZE_T NumberOfBytes, IN MEMORY_CACHING_TYPE CacheType);
 PVOID    NTAPI MmMapLockedPagesSpecifyCache(
     IN PMDL MemoryDescriptorList,
@@ -724,6 +802,21 @@ NTSTATUS NTAPI PsCreateSystemThread(
     IN PVOID StartContext);
 NTSTATUS NTAPI PsTerminateSystemThread(IN NTSTATUS ExitStatus);
 NTSTATUS NTAPI ZwClose(IN HANDLE Handle);
+NTSTATUS NTAPI ZwCreateKey(
+    OUT PHANDLE KeyHandle,
+    IN ACCESS_MASK DesiredAccess,
+    IN POBJECT_ATTRIBUTES ObjectAttributes,
+    IN ULONG TitleIndex,
+    IN PUNICODE_STRING Class OPTIONAL,
+    IN ULONG CreateOptions,
+    OUT PULONG Disposition OPTIONAL);
+NTSTATUS NTAPI ZwSetValueKey(
+    IN HANDLE KeyHandle,
+    IN PUNICODE_STRING ValueName,
+    IN ULONG TitleIndex OPTIONAL,
+    IN ULONG Type,
+    IN PVOID Data OPTIONAL,
+    IN ULONG DataSize);
 NTSTATUS NTAPI ZwWaitForSingleObject(IN HANDLE Handle, IN BOOLEAN Alertable, IN PLARGE_INTEGER Timeout OPTIONAL);
 
 static inline VOID ExInitializeFastMutex(OUT PFAST_MUTEX FastMutex)

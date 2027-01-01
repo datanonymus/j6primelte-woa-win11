@@ -205,26 +205,30 @@ $manifest = @()
 Write-Host "`n[2/3] Backing up first 2 MB of /dev/block/mmcblk0 (raw GPT)..." -ForegroundColor Yellow
 $manifest += Dump-Verified -RemotePath '/dev/block/mmcblk0' -LocalFile (Join-Path $backupDir 'gpt_first_2mb.bin') -DdExtraArgs 'count=2' -ExpectedBytes 2097152
 
-# 3. Critical partitions (exact mapping from j6plus_live_dump.txt)
+# 3. Critical partitions (dynamic by-name/* with stock mmcblk0p* fallback)
 Write-Host "`n[3/3] Backing up 13 critical partitions..." -ForegroundColor Yellow
 $partitions = @(
-    @{ Name = 'fsg';      Node = '/dev/block/mmcblk0p10' },
-    @{ Name = 'modemst1'; Node = '/dev/block/mmcblk0p19' },
-    @{ Name = 'modemst2'; Node = '/dev/block/mmcblk0p20' },
-    @{ Name = 'param';    Node = '/dev/block/mmcblk0p21' },
-    @{ Name = 'efs';      Node = '/dev/block/mmcblk0p22' },
-    @{ Name = 'boot';     Node = '/dev/block/mmcblk0p23' },
-    @{ Name = 'recovery'; Node = '/dev/block/mmcblk0p24' },
-    @{ Name = 'dtbo';     Node = '/dev/block/mmcblk0p25' },
-    @{ Name = 'fsc';      Node = '/dev/block/mmcblk0p29' },
-    @{ Name = 'persist';  Node = '/dev/block/mmcblk0p31' },
-    @{ Name = 'dsp';      Node = '/dev/block/mmcblk0p43' },
-    @{ Name = 'modem';    Node = '/dev/block/mmcblk0p44' },
-    @{ Name = 'apnhlos';  Node = '/dev/block/mmcblk0p45' }
+    @{ Name = 'fsg';      Fallback = '/dev/block/mmcblk0p10' },
+    @{ Name = 'modemst1'; Fallback = '/dev/block/mmcblk0p19' },
+    @{ Name = 'modemst2'; Fallback = '/dev/block/mmcblk0p20' },
+    @{ Name = 'param';    Fallback = '/dev/block/mmcblk0p21' },
+    @{ Name = 'efs';      Fallback = '/dev/block/mmcblk0p22' },
+    @{ Name = 'boot';     Fallback = '/dev/block/mmcblk0p23' },
+    @{ Name = 'recovery'; Fallback = '/dev/block/mmcblk0p24' },
+    @{ Name = 'dtbo';     Fallback = '/dev/block/mmcblk0p25' },
+    @{ Name = 'fsc';      Fallback = '/dev/block/mmcblk0p29' },
+    @{ Name = 'persist';  Fallback = '/dev/block/mmcblk0p31' },
+    @{ Name = 'dsp';      Fallback = '/dev/block/mmcblk0p43' },
+    @{ Name = 'modem';    Fallback = '/dev/block/mmcblk0p44' },
+    @{ Name = 'apnhlos';  Fallback = '/dev/block/mmcblk0p45' }
 )
 
 foreach ($p in $partitions) {
-    $leaf = Split-Path -Leaf $p.Node
+    $byName = "/dev/block/bootdevice/by-name/$($p.Name)"
+    $resNode = Invoke-AdbShellOptional -Command "if [ -b '$byName' ]; then readlink -f '$byName'; else echo '$($p.Fallback)'; fi"
+    $realNode = (($resNode.Output | Select-Object -First 1) -as [string]).Trim()
+    if ([string]::IsNullOrWhiteSpace($realNode)) { $realNode = $p.Fallback }
+    $leaf = Split-Path -Leaf $realNode
     $szRes = Invoke-AdbShellOptional -Command "cat /sys/block/mmcblk0/$leaf/size"
     $expected = 0
     $sectorsStr = ($szRes.Output | Select-Object -First 1)
@@ -232,7 +236,7 @@ foreach ($p in $partitions) {
         $expected = [long]$sectorsStr * 512L
     }
     $outFile = Join-Path $backupDir ("{0}_{1}.img" -f $p.Name, $leaf)
-    $manifest += Dump-Verified -RemotePath $p.Node -LocalFile $outFile -ExpectedBytes $expected
+    $manifest += Dump-Verified -RemotePath $realNode -LocalFile $outFile -ExpectedBytes $expected
 }
 
 $manifestPath = Join-Path $backupDir 'manifest_sha256.txt'

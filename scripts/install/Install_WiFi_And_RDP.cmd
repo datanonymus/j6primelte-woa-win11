@@ -18,9 +18,9 @@ echo ================================================================ > "%LOG%"
 echo  Galaxy J6+ Wi-Fi + RDP Diagnostic Log (%DATE% %TIME%) >> "%LOG%"
 echo ================================================================ >> "%LOG%"
 
-echo [1/4] Installing j6p_wcnss_wifi.inf via pnputil...
+echo [1/5] Installing j6p_wcnss_wifi.inf via pnputil...
 echo. >> "%LOG%"
-echo === [1/4] pnputil /add-driver === >> "%LOG%"
+echo === [1/5] pnputil /add-driver === >> "%LOG%"
 pnputil /add-driver "%STAGE%\j6p_wcnss_wifi.inf" /install >> "%LOG%" 2>&1
 echo pnputil exit code: %ERRORLEVEL% >> "%LOG%"
 pnputil /scan-devices >> "%LOG%" 2>&1
@@ -34,9 +34,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$f='C:\J6P_Stage\wifi\ma
 pnputil /restart-device "ACPI\J6PW0001\0" >> "%LOG%" 2>&1
 timeout /t 3 /nobreak >nul
 
-echo [2/4] Enabling Remote Desktop (RDP), Firewall (all profiles), and EnableAmpdu=1...
+echo [2/5] Enabling Remote Desktop (RDP), Firewall (all profiles), and EnableAmpdu=1...
 echo. >> "%LOG%"
-echo === [2/4] RDP + Firewall + EnableAmpdu === >> "%LOG%"
+echo === [2/5] RDP + Firewall + EnableAmpdu === >> "%LOG%"
 reg add "HKLM\SYSTEM\CurrentControlSet\Services\j6p_wcnss_wifi\Parameters" /v EnableAmpdu /t REG_DWORD /d 1 /f >> "%LOG%" 2>&1
 reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f >> "%LOG%" 2>&1
 reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" /v UserAuthentication /t REG_DWORD /d 0 /f >> "%LOG%" 2>&1
@@ -52,9 +52,14 @@ net start WlanSvc >> "%LOG%" 2>&1
 net stop TermService /y >nul 2>&1
 net start TermService >> "%LOG%" 2>&1
 
-echo [3/4] Collecting native diagnostics...
+echo [3/5] Installing J6+ Brightness Tray utility (if staged)...
 echo. >> "%LOG%"
-echo === [3/4] pnputil /enum-devices ACPI\J6PW0001\0 === >> "%LOG%"
+echo === [3/5] Brightness Tray === >> "%LOG%"
+call :InstallTrayIfPresent
+
+echo [4/5] Collecting native diagnostics...
+echo. >> "%LOG%"
+echo === [4/5] pnputil /enum-devices ACPI\J6PW0001\0 === >> "%LOG%"
 pnputil /enum-devices /instanceid "ACPI\J6PW0001\0" /properties >> "%LOG%" 2>&1
 
 echo. >> "%LOG%"
@@ -92,7 +97,24 @@ echo.
 echo  Port 3389 status:
 netstat -ano | findstr :3389
 echo ================================================================
-echo [4/4] Done! Opening %LOG% in Notepad...
+echo [5/5] Done! Opening %LOG% in Notepad...
 start "" notepad.exe "%LOG%"
 pause
+exit /b 0
+
+:InstallTrayIfPresent
+set "TRAY_PS1=C:\J6P_Install\post_install\install_brightness_tray.ps1"
+if exist "%TRAY_PS1%" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%TRAY_PS1%" >> "%LOG%" 2>&1
+    set "TRAY_RC=%ERRORLEVEL%"
+    echo install_brightness_tray.ps1 exit code: %TRAY_RC% >> "%LOG%"
+    if "%TRAY_RC%"=="0" (
+        echo   OK: Brightness tray installed ^(RC=%TRAY_RC%^)
+    ) else (
+        echo   WARNING: Brightness tray installer returned RC=%TRAY_RC% (see %LOG%).
+    )
+) else (
+    echo INFO: %TRAY_PS1% not present; skipping brightness tray install. >> "%LOG%"
+    echo   INFO: Brightness tray not staged; skipping.
+)
 exit /b 0

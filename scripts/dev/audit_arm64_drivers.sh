@@ -1,13 +1,22 @@
 #!/bin/bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+if [ -z "${REF_DIR:-}" ]; then
+    if [ -d "$REPO_ROOT/reference/win11_arm64_ref" ]; then
+        REF_DIR="$REPO_ROOT/reference/win11_arm64_ref"
+    elif [ -d "$REPO_ROOT/../../reference/win11_arm64_ref" ]; then
+        REF_DIR="$(cd "$REPO_ROOT/../../reference/win11_arm64_ref" && pwd)"
+    else
+        REF_DIR="$REPO_ROOT/reference/win11_arm64_ref"
+    fi
+fi
 [ -f "$HOME/j6_build/venv/bin/activate" ] && source "$HOME/j6_build/venv/bin/activate" || true
-REPO_ROOT="$REPO_ROOT" python3 - <<'PY'
+REPO_ROOT="$REPO_ROOT" REF_DIR="$REF_DIR" python3 - <<'PY'
 import pefile
 import os, sys
 
-REF_DIR = os.environ["REPO_ROOT"] + "/reference/win11_arm64_ref"
+REF_DIR = os.environ["REF_DIR"]
 DRV_DIR = os.environ["REPO_ROOT"] + "/drivers/out_arm64"
 
 def load_exports(path):
@@ -22,7 +31,9 @@ exports = {
 }
 if os.path.exists(f"{REF_DIR}/battc.sys"):
     exports["battc.sys"] = load_exports(f"{REF_DIR}/battc.sys")
-print(f"Loaded real Win11 22000.318 ARM64 exports: ntoskrnl={len(exports['ntoskrnl.exe'])}, hidclass={len(exports['hidclass.sys'])}, ndis={len(exports['ndis.sys'])}, battc={len(exports.get('battc.sys', []))}")
+if os.path.exists(f"{REF_DIR}/portcls.sys"):
+    exports["portcls.sys"] = load_exports(f"{REF_DIR}/portcls.sys")
+print(f"Loaded real Win11 22000.318 ARM64 exports: ntoskrnl={len(exports['ntoskrnl.exe'])}, hidclass={len(exports['hidclass.sys'])}, ndis={len(exports['ndis.sys'])}, battc={len(exports.get('battc.sys', []))}, portcls={len(exports.get('portcls.sys', []))}")
 
 targets = [
     f"{DRV_DIR}/sec_ts_touch/sec_ts_touch.sys",
@@ -34,6 +45,8 @@ if os.path.exists(f"{DRV_DIR}/j6p_battery/j6p_battery.sys"):
     targets.append(f"{DRV_DIR}/j6p_battery/j6p_battery.sys")
 if os.path.exists(f"{DRV_DIR}/j6p_backlight/j6p_backlight.sys"):
     targets.append(f"{DRV_DIR}/j6p_backlight/j6p_backlight.sys")
+if os.path.exists(f"{DRV_DIR}/j6p_cajon_audio/j6p_cajon_audio.sys"):
+    targets.append(f"{DRV_DIR}/j6p_cajon_audio/j6p_cajon_audio.sys")
 
 failed = False
 for path in targets:
@@ -59,6 +72,20 @@ for path in targets:
     print(f"  BaseReloc:        va=0x{reloc_dir.VirtualAddress:X} size={reloc_dir.Size} stripped={relocs_stripped} ({'OK RELOC' if has_reloc else 'FAIL'})")
     print(f"  Checksum valid:   {csum_ok} (0x{pe.OPTIONAL_HEADER.CheckSum:08X})")
     print(f"  Security Dir:     off=0x{sec_dir.VirtualAddress:X} size={sec_dir.Size} ({'OK SIGNED' if has_sig else 'FAIL'})")
+    if name == "j6p_cajon_audio.sys":
+        sec_info = []
+        not_paged_ok = True
+        for sec in pe.sections:
+            sname = sec.Name.rstrip(b"\x00").decode(errors="ignore")
+            is_np = bool(sec.Characteristics & 0x08000000) # IMAGE_SCN_MEM_NOT_PAGED
+            sec_info.append(f"{sname}:{'NP' if is_np else 'PG'}")
+            if sname in (".text", ".rdata", ".data") and not is_np:
+                not_paged_ok = False
+            if sname in ("PAGE", "INIT"):
+                not_paged_ok = False
+        print(f"  Sections:         {', '.join(sec_info)} (NOT_PAGED={'OK' if not_paged_ok else 'FAIL'})")
+        if not not_paged_ok:
+            failed = True
 
     if mach != 0xAA64 or magic != 0x20B or subsys != 1 or not (dllchar & 0x0080) or tsaware or not csum_ok or not has_sig or not has_reloc:
         failed = True

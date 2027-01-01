@@ -5,7 +5,7 @@
 
 .PARAMETER OutDir
     Destination directory for WoATestSign.pfx and WoATestSign.cer.
-    Defaults to ..\drivers\out_arm64 relative to this script.
+    Defaults to ..\..\drivers\out_arm64 relative to this script.
 
 .PARAMETER Password
     Password protecting the exported .pfx file (default: woatest).
@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
-    $OutDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'drivers\out_arm64'
+    $OutDir = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'drivers\out_arm64'
 }
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 

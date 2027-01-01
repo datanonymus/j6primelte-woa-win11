@@ -1,29 +1,32 @@
 <#
 .SYNOPSIS
-    Restores the Backup GPT (LBA 61071327..61071359) on Samsung Galaxy J6+
-    (SM-J610F / j6primelte) to match the stock Primary GPT (from verified backup
-    gpt_first_2mb.bin), then reads back and verifies BOTH GPT copies match 100%.
+    Restores the Backup GPT on Samsung Galaxy J6+ (SM-J610F / j6primelte, 32 GB & 64 GB)
+    to match the stock Primary GPT (from verified backup gpt_first_2mb.bin), then reads
+    back and verifies BOTH GPT copies match 100%.
 #>
 [CmdletBinding()]
 param(
-    [string]$BackupGptBin = ".\backups\j6primelte_20261219_192338\gpt_first_2mb.bin",
+    [string]$BackupGptBin = ".\backups\gpt_first_2mb.bin",
     [string]$AdbPath = "adb"
 )
 
 $ErrorActionPreference = 'Stop'
 
-if (-not (Test-Path $BackupGptBin)) { throw "Backup GPT file not found: $BackupGptBin" }
-if (-not (Test-Path $AdbPath))      { throw "adb.exe not found: $AdbPath" }
+if (-not (Test-Path -LiteralPath $BackupGptBin)) { throw "Backup GPT file not found: $BackupGptBin" }
+if (-not (Test-Path -LiteralPath $AdbPath)) {
+    $cmd = Get-Command adb -ErrorAction SilentlyContinue
+    if ($cmd) { $AdbPath = $cmd.Source } else { throw "adb.exe not found: $AdbPath" }
+}
 
 $ScratchDir = ".\out"
-if (-not (Test-Path $ScratchDir)) { New-Item -ItemType Directory -Path $ScratchDir -Force | Out-Null }
+if (-not (Test-Path -LiteralPath $ScratchDir)) { New-Item -ItemType Directory -Path $ScratchDir -Force | Out-Null }
 $StockBakFile = Join-Path $ScratchDir "stock_backup_gpt_33sec.bin"
 $VerifyPriB64 = Join-Path $ScratchDir "_verify_pri.b64"
 $VerifyBakB64 = Join-Path $ScratchDir "_verify_bak.b64"
 
 Write-Host "[1/3] Building exact 33-sector stock Backup GPT from $BackupGptBin..."
-python -c @"
-import struct, uuid, zlib
+$bakEntryLba = python -c @"
+import struct, zlib
 raw = open(r'$BackupGptBin', 'rb').read()
 pri_hdr = bytearray(raw[512:1024])
 entries = raw[1024:1024 + 128*128]
@@ -43,19 +46,23 @@ struct.pack_into('<I', bak_hdr, 16, new_hcrc)
 out = entries + bytes(bak_hdr)
 assert len(out) == 33 * 512
 open(r'$StockBakFile', 'wb').write(out)
-print(f'Built {len(out)} bytes: bak_entry_lba={bak_entry_lba} bak_hdr_lba={bak} ecrc={calc_ecrc:#010x} bak_hcrc={new_hcrc:#010x}')
+print(bak_entry_lba)
 "@
-if ($LASTEXITCODE -ne 0) { throw "Python failed to build stock Backup GPT" }
+if ($LASTEXITCODE -ne 0 -or $bakEntryLba -notmatch '^\d+$') {
+    throw "Python failed to build stock Backup GPT (got '$bakEntryLba')"
+}
+$bakEntryLba = [int64]($bakEntryLba.Trim())
+Write-Host "  Computed Backup GPT entry start LBA = $bakEntryLba (33 sectors)."
 
-Write-Host "[2/3] Writing stock Backup GPT to /dev/block/mmcblk0 LBA 61071327..61071359..."
+Write-Host "[2/3] Writing stock Backup GPT to /dev/block/mmcblk0 LBA $bakEntryLba..$($bakEntryLba + 32)..."
 & $AdbPath push $StockBakFile /tmp/stock_bak_gpt.bin
 if ($LASTEXITCODE -ne 0) { throw "adb push failed" }
-& $AdbPath shell "dd if=/tmp/stock_bak_gpt.bin of=/dev/block/mmcblk0 bs=512 seek=61071327 count=33 && sync && rm -f /tmp/stock_bak_gpt.bin"
+& $AdbPath shell "dd if=/tmp/stock_bak_gpt.bin of=/dev/block/mmcblk0 bs=512 seek=$bakEntryLba count=33 && sync && rm -f /tmp/stock_bak_gpt.bin"
 if ($LASTEXITCODE -ne 0) { throw "dd write failed" }
 
-Write-Host "[3/3] Reading back BOTH Primary GPT (LBA 1..33) and Backup GPT (LBA 61071327..61071359) to verify parity..."
+Write-Host "[3/3] Reading back BOTH Primary GPT (LBA 1..33) and Backup GPT (LBA $bakEntryLba..$($bakEntryLba + 32)) to verify parity..."
 & $AdbPath shell "dd if=/dev/block/mmcblk0 bs=512 skip=1 count=33 2>/dev/null | base64" | Out-File -Encoding ascii $VerifyPriB64
-& $AdbPath shell "dd if=/dev/block/mmcblk0 bs=512 skip=61071327 count=33 2>/dev/null | base64" | Out-File -Encoding ascii $VerifyBakB64
+& $AdbPath shell "dd if=/dev/block/mmcblk0 bs=512 skip=$bakEntryLba count=33 2>/dev/null | base64" | Out-File -Encoding ascii $VerifyBakB64
 
 try {
     python -c @"
