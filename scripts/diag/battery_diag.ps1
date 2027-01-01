@@ -462,7 +462,7 @@ function Show-Snapshot {
             7 { 'WHITELIST_DENY' }
             default { "UNKNOWN($faultVal)" }
         }
-        Write-Host "[State Machine (Phase 4C)]" -ForegroundColor Yellow
+        Write-Host "[OTG / Charger Power State Machine]" -ForegroundColor Yellow
         Write-Host ("  DriverState    : {0} ({1})" -f $drvStateStr, $drvStateVal)
         Write-Host ("  LastFault      : {0} ({1})" -f $faultStr, $faultVal)
         Write-Host ("  OtgToggleCount : {0} (mod 16)" -f $otgToggles)

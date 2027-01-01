@@ -101,6 +101,7 @@
 #define J6P_WCNSS_LIVE_FLAG     L"\\EFI\\j6p_fw\\wcnss\\live_handoff.flag"
 #define J6P_WCNSS_NV_PATH       L"\\EFI\\j6p_fw\\wcnss\\WCNSS_qcom_wlan_nv.bin"
 #define J6P_WCNSS_MAC_CFG_PATH  L"\\EFI\\j6p_fw\\wcnss\\WCNSS_mac_cfg.bin"
+#define J6P_ADSP_LIVE_FLAG      L"\\EFI\\j6p_fw\\adsp\\adsp_live.flag"
 
 // Revision-7 Live Handoff report page (carved in MemoryMapLib.c & ACPI DSDT)
 #define J6P_WCNSS_REPORT_ADDR   0xA9540000U
@@ -255,6 +256,22 @@ typedef struct {
   BOOLEAN Faulted;
   UINT32  ReqId;
 } J6P_RPM_CTX;
+
+typedef struct {
+  UINT32  Magic;          // 0x454E4F44 ("DONE")
+  UINT32  Version;        // 1
+  BOOLEAN RpmReady;       // TRUE if Shared XO + S2/L5 are active
+  BOOLEAN S4RailVoted;    // TRUE ONLY if RPM-SMD ACK'd smpa4 (2.05V, 470mA)
+  UINT32  S4Status;       // EFI_STATUS truncated to UINT32
+} J6P_WCNSS_DONE_INFO;
+
+STATIC J6P_WCNSS_DONE_INFO mWcnssDoneInfo = {
+  0x454E4F44U,
+  1U,
+  FALSE,
+  FALSE,
+  0U
+};
 
 typedef struct {
   UINT32  Local;
@@ -1489,6 +1506,23 @@ VoteRpmLdo (
 }
 
 STATIC
+EFI_STATUS
+VoteRpmSmp (
+  IN UINT32 Id,
+  IN UINT32 Uv,
+  IN UINT32 Ma
+  )
+{
+  STATIC CONST UINT32 Keys[3] = { RPM_KEY_SWEN, RPM_KEY_UV, RPM_KEY_MA };
+  UINT32              Vals[3];
+
+  Vals[0] = 1U;
+  Vals[1] = Uv;
+  Vals[2] = Ma;
+  return RpmVote (RPM_TYPE_SMPA, Id, Keys, Vals, 3);
+}
+
+STATIC
 VOID
 RestoreProntoPins (
   IN OUT J6P_POWER_STATE *Ps
@@ -1546,6 +1580,7 @@ ProntoPowerOn (
     return Status;
   }
   DEBUG ((EFI_D_WARN, "[J6P-WCNSS] All 6 RPM rails voted OK (L3/S2/L5/L7/L19/L9)\n"));
+  mWcnssDoneInfo.RpmReady = TRUE;
 
   // Configure TLMM GPIOs 76..80 (Pronto 5-wire RF interface)
   for (UINT32 J = 0; J < 5U; J++) {
@@ -2495,6 +2530,60 @@ Cleanup:
 
 STATIC
 VOID
+VoteAudioRailIfRequested (
+  IN EFI_FILE_PROTOCOL *EspRoot
+  )
+{
+  EFI_STATUS Status;
+
+  if (!EspFileExists (EspRoot, J6P_ADSP_LIVE_FLAG)) {
+    return;
+  }
+
+  if (!mRpm.Open) {
+    Status = RpmOpen ();
+    if (EFI_ERROR (Status)) {
+      mWcnssDoneInfo.S4RailVoted = FALSE;
+      mWcnssDoneInfo.S4Status    = (UINT32)Status;
+      DEBUG ((EFI_D_WARN, "[J6P-WCNSS] Audio rail smpa4 (2.05V) RpmOpen ERR: %r\n", Status));
+      return;
+    }
+  }
+
+  if (!mWcnssDoneInfo.RpmReady) {
+    STATIC CONST UINT32 XoKey = RPM_KEY_ENAB;
+    STATIC CONST UINT32 XoVal = 1U;
+
+    Status = RpmVote (RPM_TYPE_CLK0, 0U, &XoKey, &XoVal, 1);
+    if (!EFI_ERROR (Status)) {
+      Status = VoteRpmLevel (RPM_TYPE_SMPA, 2U, 384U);
+    }
+    if (!EFI_ERROR (Status)) {
+      Status = VoteRpmLdo (5U, 1800000U, 335U);
+    }
+    if (EFI_ERROR (Status)) {
+      mWcnssDoneInfo.S4RailVoted = FALSE;
+      mWcnssDoneInfo.S4Status    = (UINT32)Status;
+      DEBUG ((EFI_D_WARN, "[J6P-WCNSS] Audio rail prerequisites (XO/S2/L5) ERR: %r\n", Status));
+      return;
+    }
+    mWcnssDoneInfo.RpmReady = TRUE;
+  }
+
+  Status = VoteRpmSmp (4U, 2050000U, 470U);
+  if (!EFI_ERROR (Status)) {
+    mWcnssDoneInfo.S4RailVoted = TRUE;
+    mWcnssDoneInfo.S4Status    = 0U;
+    DEBUG ((EFI_D_WARN, "[J6P-WCNSS] Audio rail smpa4 (2.05V, 470mA) vote -> OK\n"));
+  } else {
+    mWcnssDoneInfo.S4RailVoted = FALSE;
+    mWcnssDoneInfo.S4Status    = (UINT32)Status;
+    DEBUG ((EFI_D_WARN, "[J6P-WCNSS] Audio rail smpa4 (2.05V, 470mA) vote -> ERR: %r\n", Status));
+  }
+}
+
+STATIC
+VOID
 TryRunWcnssOnce (VOID)
 {
   EFI_FILE_PROTOCOL *EspRoot = NULL;
@@ -2508,6 +2597,7 @@ TryRunWcnssOnce (VOID)
 
   mWcnssAttempted = TRUE;
   RunWcnssHandoff (EspRoot);
+  VoteAudioRailIfRequested (EspRoot);
   EspRoot->Close (EspRoot);
 }
 
@@ -3432,6 +3522,28 @@ J6pInitUsbHostDiagForWindows (VOID)
   J6pDiagBatteryBacklightReadOnly ();
 }
 
+STATIC CONST EFI_GUID mJ6pWcnssDoneProtocolGuid = {
+  0x6A10F610, 0xAD50, 0x4B51, { 0x9E, 0x10, 0xA5, 0xD0, 0x5B, 0x01, 0x00, 0x01 }
+};
+STATIC BOOLEAN mWcnssDoneSignaled = FALSE;
+
+STATIC
+VOID
+SignalWcnssDoneOnce (VOID)
+{
+  EFI_HANDLE Handle = NULL;
+  if (mWcnssDoneSignaled) {
+    return;
+  }
+  mWcnssDoneSignaled = TRUE;
+  gBS->InstallProtocolInterface (
+         &Handle,
+         (EFI_GUID *)&mJ6pWcnssDoneProtocolGuid,
+         EFI_NATIVE_INTERFACE,
+         &mWcnssDoneInfo
+         );
+}
+
 STATIC
 VOID
 EFIAPI
@@ -3444,6 +3556,7 @@ OnFsReady (
   if (mWcnssAttempted) {
     J6pInitSdcc2ForWindows ();
     J6pInitUsbHostDiagForWindows ();
+    SignalWcnssDoneOnce ();
   }
 }
 
@@ -3458,6 +3571,9 @@ OnEndOfDxe (
   TryRunWcnssOnce ();
   J6pInitSdcc2ForWindows ();
   J6pInitUsbHostDiagForWindows ();
+  if (mWcnssAttempted) {
+    SignalWcnssDoneOnce ();
+  }
 }
 
 EFI_STATUS
@@ -3489,6 +3605,7 @@ J6pWcnssDxeEntry (
   if (mWcnssAttempted) {
     J6pInitSdcc2ForWindows ();
     J6pInitUsbHostDiagForWindows ();
+    SignalWcnssDoneOnce ();
   }
   return EFI_SUCCESS;
 }

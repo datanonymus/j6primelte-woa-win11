@@ -49,11 +49,15 @@ EXPORTS
     KeQueryInterruptTimePrecise
     KeQuerySystemTimePrecise
     KeQueryUnbiasedInterruptTime
+    KeReadStateEvent
     KeReleaseMutex
     KeReleaseSpinLock
     KeSetEvent
+    KeSetPriorityThread
     KeStallExecutionProcessor
     KeWaitForSingleObject
+    MmAllocateContiguousMemorySpecifyCache
+    MmFreeContiguousMemory
     MmGetPhysicalAddress
     MmMapIoSpace
     MmMapLockedPagesSpecifyCache
@@ -75,9 +79,11 @@ EXPORTS
     RtlZeroMemory
     ZwClose
     ZwCreateFile
+    ZwCreateKey
     ZwOpenKey
     ZwQueryInformationFile
     ZwQueryValueKey
+    ZwSetValueKey
     ZwWaitForSingleObject
     ZwWriteFile
     __chkstk

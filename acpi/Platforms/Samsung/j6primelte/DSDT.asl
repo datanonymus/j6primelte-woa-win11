@@ -312,5 +312,37 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "QCOM  ", "QSW8917 ", 3)
             {
             }
         }
+
+        //
+        // Samsung Galaxy J6+ Qualcomm Cajon ADSP Audio (Phase 5B-2 Live Handoff)
+        // Intentionally omits _CRS to avoid resource conflicts with TCS0/BTNS;
+        // gated strictly by ADSP Live Handoff page at 0xA9541000.
+        //
+        Device (AUD0)
+        {
+            Name (_HID, "J6PA0001")
+            Name (_UID, Zero)
+            Name (_DDN, "Samsung Galaxy J6+ Qualcomm Cajon ADSP Audio")
+            Name (_CCA, Zero)
+
+            OperationRegion (AREP, SystemMemory, 0xA9541000, 0x10)
+            Field (AREP, DWordAcc, NoLock, Preserve)
+            {
+                AMAG, 32,
+                AREV, 32,
+                ASTA, 32,
+                AFLG, 32
+            }
+
+            Method (_STA, 0, NotSerialized)
+            {
+                If ((AMAG == 0x4441364A) && (AREV == 1) &&
+                    (ASTA == 0x4556494C) && ((AFLG & 3) == 3))
+                {
+                    Return (0x0F)
+                }
+                Return (Zero)
+            }
+        }
     }
 }

@@ -25,7 +25,7 @@ gMemoryDescriptor[] = {
   {"SMEM",                0x86300000, 0x00100000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, UNCACHED_UNBUFFERED_XN},
   {"Other Ext Region 2",  0x86400000, 0x00400000, HobOnlyNoCacheSetting, MEM_RES, SYS_MEM_CAP, Reserv, UNCACHED_UNBUFFERED_XN},
   {"Modem Region",        0x86800000, 0x05A00000, HobOnlyNoCacheSetting, MEM_RES, SYS_MEM_CAP, Reserv, UNCACHED_UNBUFFERED_XN},
-  {"ADSP FW Region",      0x8C200000, 0x01800000, HobOnlyNoCacheSetting, MEM_RES, SYS_MEM_CAP, Reserv, UNCACHED_UNBUFFERED_XN},
+  {"ADSP FW Region",      0x8C200000, 0x01800000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"WCNSS FW Region",     0x8DA00000, 0x00700000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"RAM Partition 3",     0x8E100000, 0x01500000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
   {"LK Region",           0x8F600000, 0x00300000, HobOnlyNoCacheSetting, MEM_RES, SYS_MEM_CAP, Reserv, UNCACHED_UNBUFFERED_XN},

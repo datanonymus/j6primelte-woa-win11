@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-KITCHEN="$(cd "$SCRIPT_DIR/.." && pwd)"
+KITCHEN="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DRV_ROOT="$KITCHEN/drivers"
 COMMON="$DRV_ROOT/common"
 WIFI="$DRV_ROOT/j6p_wcnss_wifi"

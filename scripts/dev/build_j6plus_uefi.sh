@@ -2,7 +2,7 @@
 set -euo pipefail
 trap 'rc=$?; echo "ERROR: build_j6plus_uefi.sh failed at line $LINENO (exit code $rc)" >&2' ERR
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SRC_MU="${MU_SRC:-$REPO_ROOT/repos/Mu-Silicium}"
 SRC_ACPI="${ACPI_SRC:-$REPO_ROOT/repos/Silicium-ACPI}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/out}"

@@ -4,7 +4,7 @@ Patch GPT DiskGUID and ESP/Windows Partition GUIDs in BOTH primary & backup GPT
 headers/tables of a fixed VHD (or raw disk image), recomputing both CRCs.
 
 Also supports --dump-offsets <vhd_path> to print exact ESP/WIN LBA ranges so
-raw slices can be extracted and streamed directly to mmcblk0p54 / mmcblk0p55.
+raw slices can be extracted and streamed directly to mmcblk0p50 / mmcblk0p53.
 """
 
 import argparse
